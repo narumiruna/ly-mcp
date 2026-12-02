@@ -5,7 +5,13 @@ description     = "Model Context Protocol server for Taiwan Legislative Yuan API
 readme          = "README.md"
 requires-python = ">=3.11"
 authors         = [{ name = "narumi", email = "toucans-cutouts0f@icloud.com" }]
-keywords        = ["api", "legislative-yuan", "mcp", "model-context-protocol", "taiwan"]
+keywords        = [
+  "api",
+  "legislative-yuan",
+  "mcp",
+  "model-context-protocol",
+  "taiwan"
+]
 classifiers     = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
