@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 import httpx
 import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from lymcp import api
@@ -86,8 +87,9 @@ def test_command_help_describes_new_options(command: list[str], help_text: list[
     result = runner.invoke(cli.app, [*command, "--help"], env={"COLUMNS": "160"})
 
     assert result.exit_code == 0
+    stdout = Text.from_ansi(result.stdout).plain
     for text in help_text:
-        assert text in result.stdout
+        assert text in stdout
 
 
 def test_stat_outputs_fixture_json(monkeypatch: Any) -> None:
@@ -418,8 +420,9 @@ def test_speech_list_rejects_invalid_order_before_api_call(monkeypatch: pytest.M
     result = runner.invoke(cli.app, ["speeches", "list", "--order", order])
 
     assert result.exit_code == 2
-    assert "--order" in result.stderr
-    assert "inclusive range" in result.stderr
+    stderr = Text.from_ansi(result.stderr).plain
+    assert "--order" in stderr
+    assert "inclusive range" in stderr
     assert calls == []
 
 
