@@ -17,6 +17,7 @@ from lymcp.tools.interpellations import get_interpellation
 from lymcp.tools.interpellations import get_legislator_interpellations
 from lymcp.tools.interpellations import list_interpellations
 from lymcp.tools.ivods import get_ivod
+from lymcp.tools.ivods import get_ivod_speeches
 from lymcp.tools.ivods import get_meet_ivods
 from lymcp.tools.ivods import list_ivods
 from lymcp.tools.laws import get_law
@@ -34,10 +35,19 @@ from lymcp.tools.legislators import get_legislator_cosign_bills
 from lymcp.tools.legislators import get_legislator_meets
 from lymcp.tools.legislators import get_legislator_propose_bills
 from lymcp.tools.legislators import list_legislators
+from lymcp.tools.meet_sections import get_meet_section
+from lymcp.tools.meet_sections import get_meet_section_meets
+from lymcp.tools.meet_sections import get_meet_section_speeches
+from lymcp.tools.meet_sections import list_meet_sections
 from lymcp.tools.meets import get_meet
 from lymcp.tools.meets import get_meet_bills
 from lymcp.tools.meets import get_meet_interpellations
+from lymcp.tools.meets import get_meet_sections
+from lymcp.tools.meets import get_meet_speeches
 from lymcp.tools.meets import list_meets
+from lymcp.tools.speeches import get_speech
+from lymcp.tools.speeches import get_speech_meets
+from lymcp.tools.speeches import list_speeches
 from lymcp.tools.stats import get_stat
 from lymcp.tools.votes import get_vote
 from lymcp.tools.votes import get_vote_meets
@@ -104,13 +114,37 @@ question narrows scope.
 
 Use `get_legislator_interpellations(term=..., name=...)` or
 `list_interpellations(interpellation_member=...)`.
-Use `meeting_code` when the question references a specific meeting.
+Use `meeting_number` for the first sitting that published the interpellation.
+Use `meeting_code` for any plenary meeting whose related documents include it.
+The same interpellation can appear at more than one meeting.
 
 ## Committee Meeting Lookup
 
 Use `list_committees` to resolve committee codes when needed.
 Then use `list_meets(meeting_type="委員會", committee_code=..., term=..., session=...)`
 or `get_committee_meets(comt_cd=...)`.
+Use `data_splitter` to find meetings with a section index, or
+`has_gazette_speeches` and `has_ai_transcript` to filter by available records.
+Leave a Boolean filter unset to accept either value. Use `false` to find meetings without that data.
+
+## Meeting Sections and Gazette Speeches
+
+1. Call `get_meet_sections(meet_id="委員會-11-5-20-18")`. Select a section.
+2. Use the full `段落編號` with `get_meet_section`. Read `文件編號`, `發言起`, and `發言迄`.
+3. Call `get_meet_section_speeches(section_id="委員會-11-5-20-18|3|4", order="141,213")`.
+   The range includes both end values. Use a single integer for one row. Without `order`, this tool can return
+   speeches from the full document, not just the section. Use `page` and `limit` to read all matching rows.
+
+Use `list_speeches(document_id=..., order=...)` to query a range in a known document.
+Speech filters use a normalized name in `speaker` and the original gazette text in `speaker_original`.
+Section filters use the original gazette text in `speaker`.
+
+## Full IVOD Speech Timestamps
+
+Find a Full video with `list_ivods(video_type="Full", meeting_code=...)` or `get_meet_ivods`.
+Call `get_ivod_speeches(ivod_id="17856")` with the selected Full video ID.
+When available, `影片.IVOD_ID` identifies the video and `影片.秒數` gives the offset in seconds.
+`時間來源` identifies the source of the time, such as `gazette-clock`.
 
 ## Legislator Vote Record
 
@@ -188,8 +222,9 @@ Find interpellations by legislator `{name}` in term {term}.
 
 Call `get_legislator_interpellations(term={term}, name="{name}")`.
 If the user asks for all interpellations matching a member name across meetings,
-use `list_interpellations(interpellation_member="{name}")`. Use `meeting_code`
-when the question references a specific meeting.
+use `list_interpellations(interpellation_member="{name}")`. Use `meeting_number`
+for the first sitting that published it, or `meeting_code` for any plenary
+meeting whose related documents include it.
 """.strip()
 
 
@@ -246,6 +281,7 @@ TOOLS = (
     get_legislator_interpellations,
     list_ivods,
     get_ivod,
+    get_ivod_speeches,
     get_meet_ivods,
     list_laws,
     get_law,
@@ -266,6 +302,15 @@ TOOLS = (
     get_meet,
     get_meet_bills,
     get_meet_interpellations,
+    get_meet_sections,
+    get_meet_speeches,
+    list_meet_sections,
+    get_meet_section,
+    get_meet_section_meets,
+    get_meet_section_speeches,
+    list_speeches,
+    get_speech,
+    get_speech_meets,
     list_votes,
     get_vote,
     get_vote_meets,

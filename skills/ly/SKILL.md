@@ -1,6 +1,6 @@
 ---
 name: ly
-description: Use when answering Taiwan Legislative Yuan data requests with the `ly` CLI, including bills, laws, meetings, votes, legislators, committees, gazettes, interpellations, IVOD recordings, amendment history, proposal records, and meeting agendas. Trigger when a user asks for Legislative Yuan information that maps to `ly bills`, `ly laws`, `ly meets`, `ly votes`, `ly legislators`, `ly committees`, `ly gazettes`, `ly interpellations`, or `ly ivods`, and Codex should run the CLI and summarize the JSON result.
+description: Use the `ly` CLI and summarize its JSON when a user asks about Taiwan Legislative Yuan bills, laws, amendment history, proposals, legislators, committees, votes, interpellations, gazettes, meetings, meeting sections, gazette speeches, IVOD recordings, or speech timestamps in a full meeting video.
 ---
 
 # ly
@@ -35,19 +35,28 @@ uv tool install lymcp
 - Use `laws get LAW_ID`, `laws progress LAW_ID`, `laws bills LAW_ID`, and `laws versions LAW_ID` after a law ID is known.
 - Use `law-versions list`, `law-versions get LAW_VERSION_ID`, and `law-versions contents LAW_VERSION_ID` for amendment/version workflows.
 - Use `law-contents list` and `law-contents get LAW_CONTENT_ID` for article text and article-level lookups.
-- Use `meets list` for meeting discovery by term, session, meeting type, date, committee code, attendee, or meeting ID.
+- Use `meets list` after the user gives a term, session, meeting type, date, committee code, attendee, or meeting ID.
+- Use `--meeting-attribute`, `--agency`, and `--data-splitter` to filter meeting results by subject, agency, or how the meeting record was split.
+- Use `--has-ai-transcript` or `--no-ai-transcript` and `--has-gazette-speeches` or `--no-gazette-speeches` to require or exclude these records.
 - Use `meets get MEET_ID`, `meets bills MEET_ID`, `meets interpellations MEET_ID`, and `meets ivods MEET_ID` after a meeting ID is known.
+- Use `meets speeches MEET_ID` for meeting speeches and `meets meet-sections MEET_ID` for its section list.
+- Use `speeches list` to find gazette speeches by speaker, document, meeting, or IVOD ID.
+- Use `speeches get SPEECH_ID` for a speech and `speeches meets SPEECH_ID` for its meeting.
+- Use `meet-sections list` to find sections across meetings, `meet-sections get SECTION_ID` for section details, and `meet-sections meets SECTION_ID` for the associated meeting.
+- Use `meet-sections speeches SECTION_ID` for speeches in the section's gazette document.
 - Use `votes list` to find votes by term, meeting, vote type or time, member position, or gazette document ID; use `votes get VOTE_ID` and `votes meets VOTE_ID` after a vote ID is known.
 - Use `legislators list` to resolve legislators by term, party, district, ID, or name.
 - Use `legislators get TERM NAME`, `legislators propose-bills TERM NAME`, `legislators cosign-bills TERM NAME`, `legislators meets TERM NAME`, and `legislators interpellations TERM NAME` for legislator-scoped workflows.
 - Use `committees list`, `committees get COMT_CD`, and `committees meets COMT_CD` for committee workflows.
 - Use `gazettes list`, `gazettes get GAZETTE_ID`, `gazettes agendas GAZETTE_ID`, `gazette-agendas list`, and `gazette-agendas get GAZETTE_AGENDA_ID` for gazette workflows; `gazettes agendas` also accepts `--gazette-number` as the documented query-level filter.
 - Use `interpellations list` and `interpellations get INTERPELLATION_ID` for interpellation workflows.
+- Use `--meeting-number` for the earliest meeting that published an interpellation, or `--meeting-code` for any plenary meeting that published it.
 - Use `ivods list` and `ivods get IVOD_ID` for Legislative Yuan video records.
+- Use `ivods speeches IVOD_ID` with the ID of a Full IVOD recording to get gazette speeches and their video offsets in `影片.秒數` when available.
 
 ## Query Workflow
 
-1. Choose the narrowest command group from the user's domain: bills, laws, meets, votes, legislators, committees, gazettes, interpellations, or IVODs.
+1. Choose the narrowest command group for the requested record.
 2. If the user gives a name but the CLI command needs an ID, run the relevant `list` command first with narrow filters and a small `--limit`.
 3. Use IDs returned by list commands in detail or nested-resource commands.
 4. For date-sensitive meeting questions, compare Asia/Taipei dates:
@@ -58,10 +67,19 @@ uv tool install lymcp
 6. Use `--compact` when piping JSON to another tool. Use `--output PATH` when saving a successful response to a file.
 7. Summarize the result in the user's language. Include the exact command when reproducibility helps.
 
+### Speeches in a meeting section
+
+1. Run `meets meet-sections MEET_ID` to find a section, then read its `發言起` and `發言迄` values.
+2. Run `meet-sections speeches 'SECTION_ID' --order START,END`, using those values as inclusive bounds.
+   - Quote section IDs because they contain `|`.
+   - Get subsequent pages when needed.
+   - Without `--order`, the command lists speeches from the whole source document, not just the section.
+
 ## Output And Error Handling
 
 - Successful CLI calls print JSON to stdout.
-- Failed API calls print a JSON error envelope to stderr and exit non-zero.
+- HTTP errors print a JSON error envelope to stderr and exit non-zero.
+- A JSON response with `"error": true` can also mean that the upstream API did not find a record.
 - Do not invent unsupported flags or commands. Run `ly --help` or `ly <group> <command> --help` when unsure.
 - If a command returns no useful records, report that result and show which filters were used. Do not broaden filters silently unless the user asked for exploration.
 
@@ -73,3 +91,5 @@ uv tool install lymcp
 - "查韓國瑜提案紀錄" -> `ly legislators propose-bills 11 韓國瑜 --limit 20`
 - "查某委員會會議" -> `ly committees list --fields 委員會代號,委員會名稱`, then `ly committees meets COMT_CD --term 11 --limit 20`
 - "查黃國昌在哪些表決投贊成票" -> `ly votes list --agreeing-member 黃國昌 --limit 20`
+- "只看會議段落裡的發言" -> `ly meet-sections get '委員會-11-5-20-18|3|4'`, then `ly meet-sections speeches '委員會-11-5-20-18|3|4' --order 141,213 --limit 20`
+- "查完整會議影片裡的公報發言和時間" -> `ly ivods speeches 17856 --time-source gazette-clock --fields 發言編號,影片 --limit 5`

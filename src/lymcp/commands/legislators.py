@@ -2,6 +2,13 @@ import typer
 
 from lymcp import api
 from lymcp.commands.bills import _bill_kwargs
+from lymcp.commands.support import Agency
+from lymcp.commands.support import DataSplitter
+from lymcp.commands.support import HasAiTranscript
+from lymcp.commands.support import HasGazetteSpeeches
+from lymcp.commands.support import InterpellationMeetingCode
+from lymcp.commands.support import InterpellationMeetingNumber
+from lymcp.commands.support import MeetingAttribute
 from lymcp.commands.support import _fields
 from lymcp.commands.support import _run
 
@@ -162,6 +169,11 @@ def get_legislator_meets(
     page: int = 1,
     limit: int = 20,
     fields: str | None = typer.Option(None, "--fields", help="Comma-separated upstream output fields."),
+    meeting_attribute: MeetingAttribute = None,
+    agency: Agency = None,
+    data_splitter: DataSplitter = None,
+    has_ai_transcript: HasAiTranscript = None,
+    has_gazette_speeches: HasGazetteSpeeches = None,
 ) -> None:
     """Get meetings attended by a legislator."""
     _run(
@@ -181,6 +193,11 @@ def get_legislator_meets(
             page=page,
             limit=limit,
             output_fields=_fields(fields),
+            meeting_attribute=meeting_attribute,
+            agency=agency,
+            data_splitter=data_splitter,
+            has_ai_transcript=has_ai_transcript,
+            has_gazette_speeches=has_gazette_speeches,
         ),
         "Failed to get legislator meetings",
     )
@@ -193,10 +210,11 @@ def get_legislator_interpellations(
     interpellation_member: str | None = None,
     term_query: int | None = None,
     session: int | None = None,
-    meeting_code: str | None = None,
+    meeting_code: InterpellationMeetingCode = None,
     page: int = 1,
     limit: int = 20,
     fields: str | None = typer.Option(None, "--fields", help="Comma-separated upstream output fields."),
+    meeting_number: InterpellationMeetingNumber = None,
 ) -> None:
     """Get interpellations by a legislator."""
     _run(
@@ -210,6 +228,7 @@ def get_legislator_interpellations(
             page=page,
             limit=limit,
             output_fields=_fields(fields),
+            meeting_number=meeting_number,
         ),
         "Failed to get legislator interpellations",
     )

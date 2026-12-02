@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from mcp import ClientSession
 from mcp import StdioServerParameters
@@ -240,14 +242,14 @@ async def test_get_interpellation(server_params: StdioServerParameters) -> None:
     async with stdio_client(server_params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
 
-        # Test interpellation detail retrieval with a test interpellation ID
-        result = await session.call_tool("get_interpellation", {"interpellation_id": "11-1-1-1"})
+        result = await session.call_tool("get_interpellation", {"interpellation_id": "11-1-1"})
 
-        assert len(result.content) == 1
-        assert isinstance(result.content[0], TextContent)
-
-        response_text = result.content[0].text
-        assert isinstance(response_text, str)
+        assert result.is_error is False
+        (content,) = result.content
+        assert isinstance(content, TextContent)
+        response = json.loads(content.text)
+        assert response["id"] == ["11-1-1"]
+        assert response["data"]
 
 
 @pytest.mark.asyncio
@@ -788,3 +790,32 @@ async def test_get_meet_interpellations(server_params: StdioServerParameters) ->
         # The important thing is that the tool is properly configured and callable
         assert len(result.content) == 1
         assert isinstance(result.content[0], TextContent)
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_section_to_speeches(server_params: StdioServerParameters) -> None:
+    section_id = "委員會-11-5-20-18|3|4"
+    async with stdio_client(server_params) as (read, write), ClientSession(read, write) as session:
+        await session.initialize()
+
+        result = await session.call_tool("get_meet_section", {"section_id": section_id})
+        assert result.is_error is False
+        (content,) = result.content
+        assert isinstance(content, TextContent)
+        section_response = json.loads(content.text)
+        assert section_response["id"] == [section_id]
+        section = section_response["data"]
+        start = section["發言起"]
+        assert (start, section["發言迄"]) == (141, 213)
+
+        result = await session.call_tool(
+            "get_meet_section_speeches",
+            {"section_id": section_id, "order": f"{start},{start + 2}", "limit": 4},
+        )
+        assert result.is_error is False
+        (content,) = result.content
+        assert isinstance(content, TextContent)
+        speeches = json.loads(content.text)["speeches"]
+        assert {row["文件編號"] for row in speeches} == {section["文件編號"]}
+        assert sorted(row["順序"] for row in speeches) == [141, 142, 143]
+        assert "1154904_00004-0141" in {row["發言編號"] for row in speeches}

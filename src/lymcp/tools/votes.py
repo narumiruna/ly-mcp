@@ -6,6 +6,7 @@ from pydantic import Field
 from lymcp.api import GetVoteMeetsRequest
 from lymcp.api import GetVoteRequest
 from lymcp.api import ListVotesRequest
+from lymcp.api import MeetingSplitter
 from lymcp.tools.support import serialize_tool_error as _serialize_tool_error
 
 
@@ -71,6 +72,11 @@ async def get_vote_meets(
     page: Annotated[int, Field(description="頁數，預設1")] = 1,
     limit: Annotated[int, Field(description="每頁筆數，預設20，建議不超過100")] = 20,
     output_fields: Annotated[list[str] | None, Field(description="自訂上游回傳欄位列表")] = None,
+    meeting_attribute: Annotated[str | None, Field(description="會議屬性，例：預算審查")] = None,
+    agency: Annotated[str | None, Field(description="會議事由提到的中央機關，例：內政部")] = None,
+    data_splitter: Annotated[MeetingSplitter | None, Field(description="會議紀錄切分器，有段落目錄時適用")] = None,
+    has_ai_transcript: Annotated[bool | None, Field(description="是否有 Full 影片的 AI 逐字稿")] = None,
+    has_gazette_speeches: Annotated[bool | None, Field(description="是否有公報發言索引")] = None,
 ) -> str:
     """取得特定表決所屬的會議列表。"""
     try:
@@ -89,6 +95,11 @@ async def get_vote_meets(
             page=page,
             limit=limit,
             output_fields=output_fields or [],
+            meeting_attribute=meeting_attribute,
+            agency=agency,
+            data_splitter=data_splitter,
+            has_ai_transcript=has_ai_transcript,
+            has_gazette_speeches=has_gazette_speeches,
         )
         response = await request.do()
         return json.dumps(response, ensure_ascii=False, indent=2)

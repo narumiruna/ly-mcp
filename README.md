@@ -12,7 +12,7 @@ ly-mcp 是一個串接台灣立法院 API v2 的 Model Context Protocol (MCP) �
 
 ## ✨ 功能
 
-此 MCP 伺服器提供 10 大類、共 42 個工具：
+此 MCP 伺服器提供 12 類、共 52 個工具：
 
 ### 📊 統計
 
@@ -42,7 +42,7 @@ ly-mcp 是一個串接台灣立法院 API v2 的 Model Context Protocol (MCP) �
 
 ### 🎙️ 質詢
 
-- **list_interpellations**：列出質詢資料，可依委員、屆期、會期與會議代碼篩選。
+- **list_interpellations**：列出質詢資料，可依委員、屆期、會期、會議代碼與最早刊登會次篩選。同一則質詢可刊登於多次會議。
 - **get_interpellation**：取得特定質詢的詳細資訊。
 - **get_legislator_interpellations**：取得特定立法委員作為質詢委員的質詢資料。
 
@@ -50,7 +50,7 @@ ly-mcp 是一個串接台灣立法院 API v2 的 Model Context Protocol (MCP) �
 
 - **list_ivods**：列出 IVOD 影片，可依屆期、會期、委員會、委員與影片類型篩選。
 - **get_ivod**：取得特定 IVOD 影片的詳細資訊，包含影片網址、逐字稿與公報內容。
-- **get_meet_ivods**：取得特定會議相關的 IVOD 影片。
+- **get_ivod_speeches**：查詢 Full IVOD 對應的公報發言及影片秒數。
 
 ### ⚖️ 法律
 
@@ -67,11 +67,26 @@ ly-mcp 是一個串接台灣立法院 API v2 的 Model Context Protocol (MCP) �
 
 ### 🗓️ 會議
 
-- **list_meets**：列出立法院會議，可依屆期、會期、會議種類、出席委員、日期、委員會代號與會議編號篩選。
+- **list_meets**：列出立法院會議，可依屆期、會期、會議種類、會議屬性、機關、出席委員、日期、委員會代號、會議編號及資料狀態篩選。
 - **get_meet**：依會議 ID 或代碼取得特定會議的詳細資訊。
 - **get_meet_ivods**：取得特定會議相關的 IVOD 影片，可搭配篩選條件。
 - **get_meet_bills**：取得特定會議討論的議案，可依議案條件篩選。
 - **get_meet_interpellations**：取得特定會議中的質詢資料，可搭配篩選條件。
+- **get_meet_speeches**：取得特定會議的公報發言。
+- **get_meet_sections**：取得特定會議的段落目錄。
+
+### 💬 公報發言
+
+- **list_speeches**：依發言者、會議、公報文件等條件查公報發言。
+- **get_speech**：依發言編號取得單筆公報發言。
+- **get_speech_meets**：取得該發言所屬會議。
+
+### 📑 會議段落
+
+- **list_meet_sections**：依會議、切分器、段落種類等條件查段落。
+- **get_meet_section**：依段落編號查段落與發言順序範圍。
+- **get_meet_section_meets**：取得該段落所屬會議。
+- **get_meet_section_speeches**：查段落所在文件的發言。以 `發言起` 和 `發言迄` 指定 `order` 區間，即可縮小到該段。
 
 ### 👤 立法委員
 
@@ -80,7 +95,6 @@ ly-mcp 是一個串接台灣立法院 API v2 的 Model Context Protocol (MCP) �
 - **get_legislator_propose_bills**：取得特定立法委員作為提案人的議案，可依議案條件篩選。
 - **get_legislator_cosign_bills**：取得特定立法委員作為連署人的議案，可依議案條件篩選。
 - **get_legislator_meets**：取得特定立法委員出席的會議，可依會議條件篩選。
-- **get_legislator_interpellations**：取得特定立法委員的質詢資料，可搭配篩選條件。
 
 ### 🗳️ 表決
 
@@ -94,7 +108,7 @@ ly-mcp 是一個串接台灣立法院 API v2 的 Model Context Protocol (MCP) �
 
 ## 📦 工具回應格式
 
-MCP 工具呼叫成功時，會回傳立法院 API 的原始 JSON payload。呼叫失敗時，會回傳可由程式判讀的 JSON 錯誤封包：
+MCP 工具會保留立法院 API 的原始 JSON 回應。遇到 HTTP 錯誤等請求失敗時，工具會回傳可由程式判讀的 JSON 錯誤封包：
 
 ```json
 {
@@ -220,11 +234,23 @@ ly votes meets 1141921_00002_591 --term 11
 
 - `ly bills ...` 查議案、關聯議案、審議會議與議案本文 HTML。
 - `ly laws ...`、`ly law-versions ...`、`ly law-contents ...` 查法律、修法版本與法條內容。
-- `ly meets ...` 查會議、會議中的議案、質詢與 IVOD。
+- `ly meets ...` 查會議、會議中的議案、質詢、IVOD、公報發言與段落目錄。
 - `ly legislators ...` 查立法委員、提案、連署、出席會議與質詢。
 - `ly gazettes ...`、`ly gazette-agendas ...` 查公報與公報目錄。
 - `ly committees ...`、`ly interpellations ...`、`ly ivods ...` 查委員會、質詢與網路電視資料。
 - `ly votes ...` 查表決列表、表決詳情與所屬會議。
+- `ly speeches ...` 查公報發言，`ly meet-sections ...` 查會議段落及其所在文件的發言。
+
+從會議找段落，再用回傳的 `發言起`、`發言迄` 查該區間。兩端都包含在內；若省略 `--order`，會查整份公報文件。
+
+```bash
+ly meets meet-sections 委員會-11-5-20-18 --limit 5
+ly meet-sections get '委員會-11-5-20-18|3|4'
+ly meet-sections speeches '委員會-11-5-20-18|3|4' --order 141,213 --limit 20
+ly ivods speeches 17856 --time-source gazette-clock --fields 發言編號,影片 --limit 5
+```
+
+會議查詢可用 `--meeting-attribute`、`--agency`、`--data-splitter` 等選項縮小範圍，或明確指定 `--no-ai-transcript` 和 `--no-gazette-speeches`。質詢的 `--meeting-number` 比對最早刊登會次，`--meeting-code` 則比對任何曾刊登該質詢的院會。
 
 常用輸出選項：
 

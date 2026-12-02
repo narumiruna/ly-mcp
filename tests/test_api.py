@@ -4,6 +4,11 @@ from lymcp import api
 
 pytestmark = pytest.mark.live
 
+MEET_ID = "委員會-11-5-20-18"
+SECTION_ID = f"{MEET_ID}|3|4"
+DOCUMENT_ID = "1154904_00004"
+SPEECH_ID = f"{DOCUMENT_ID}-0141"
+
 
 @pytest.mark.asyncio
 async def test_get_stat_request():
@@ -206,24 +211,24 @@ async def test_list_interpellations_with_member():
 
 
 @pytest.mark.asyncio
-async def test_get_interpellation_request():
-    # 先取得一個質詢ID來測試
-    list_req = api.ListInterpellationsRequest(limit=1)
-    list_resp = await list_req.do()
+async def test_swagger_speech_update_get_interpellation() -> None:
+    response = await api.GetInterpellationRequest(interpellation_id="11-1-1").do()
 
-    # 嘗試從回應中取得質詢編號
-    interpellation_id = None
-    if "interpellations" in list_resp and len(list_resp["interpellations"]) > 0:
-        interpellation_id = list_resp["interpellations"][0].get("質詢編號")
+    assert response["id"] == ["11-1-1"]
+    assert response["data"]
 
-    # 如果找不到質詢編號，使用一個測試用的 ID
-    if not interpellation_id:
-        interpellation_id = "11-1-1-1"
 
-    req = api.GetInterpellationRequest(interpellation_id=interpellation_id)
-    resp = await req.do()
-    # 應該有資料回傳
-    assert resp is not None
+@pytest.mark.asyncio
+async def test_swagger_speech_update_list_interpellations_by_meeting_number() -> None:
+    meeting_code = "院會-11-1-1"
+    response = await api.ListInterpellationsRequest(meeting_code=meeting_code, meeting_number=1, limit=1).do()
+
+    assert response["filter"]["會次"] == ["1"]
+    assert response["filter"]["會議代碼"] == [meeting_code]
+    (interpellation,) = response["interpellations"]
+    assert interpellation["質詢編號"] == "11-1-1"
+    assert interpellation["會次"] == 1
+    assert interpellation["會議代碼"] == meeting_code
 
 
 @pytest.mark.asyncio
@@ -586,3 +591,131 @@ async def test_get_vote_meets_request():
 
     assert isinstance(response["meets"], list)
     assert response["meets"]
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_list_speeches() -> None:
+    response = await api.ListSpeechesRequest(document_id=DOCUMENT_ID, order=141, limit=1).do()
+
+    assert response["filter"]["順序"] == ["141"]
+    assert [row["發言編號"] for row in response["speeches"]] == [SPEECH_ID]
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_get_speech() -> None:
+    response = await api.GetSpeechRequest(speech_id=SPEECH_ID).do()
+
+    assert response["id"] == [SPEECH_ID]
+    speech = response["data"]
+    assert speech["發言編號"] == SPEECH_ID
+    assert speech["會議代碼"] == MEET_ID
+    assert speech["文件編號"] == DOCUMENT_ID
+    assert speech["順序"] == 141
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_get_speech_meets() -> None:
+    response = await api.GetSpeechMeetsRequest(speech_id=SPEECH_ID, has_gazette_speeches=True, limit=1).do()
+
+    (meet,) = response["meets"]
+    assert meet["會議代碼"] == MEET_ID
+    assert meet["資料狀態"]["有公報發言"] is True
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_list_meet_sections() -> None:
+    response = await api.ListMeetSectionsRequest(meeting_code=MEET_ID, document_id=DOCUMENT_ID, unit_order=3).do()
+
+    assert response["meet_sections"]
+    for section in response["meet_sections"]:
+        assert section["會議代碼"] == MEET_ID
+        assert section["文件編號"] == DOCUMENT_ID
+        assert section["單元序"] == 3
+        assert section["段落編號"]
+        assert section["發言起"] <= section["發言迄"]
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_get_meet_section() -> None:
+    response = await api.GetMeetSectionRequest(section_id=SECTION_ID).do()
+
+    assert response["id"] == [SECTION_ID]
+    section = response["data"]
+    assert section["段落編號"] == SECTION_ID
+    assert section["會議代碼"] == MEET_ID
+    assert section["文件編號"] == DOCUMENT_ID
+    assert (section["發言起"], section["發言迄"]) == (141, 213)
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_get_meet_section_meets() -> None:
+    response = await api.GetMeetSectionMeetsRequest(
+        section_id=SECTION_ID,
+        data_splitter=api.MeetingSplitter("委員會預算審查"),
+        has_gazette_speeches=True,
+        limit=1,
+    ).do()
+
+    (meet,) = response["meets"]
+    assert meet["會議代碼"] == MEET_ID
+    assert "委員會預算審查" in meet["資料狀態"]["切分器"]
+    assert meet["資料狀態"]["有公報發言"] is True
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_get_meet_section_speeches_defaults_to_document() -> None:
+    response = await api.GetMeetSectionSpeechesRequest(section_id=SECTION_ID, limit=1).do()
+
+    assert response["total"] > 213 - 141 + 1
+    assert [row["文件編號"] for row in response["speeches"]] == [DOCUMENT_ID]
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_get_meet_section_speeches_with_range() -> None:
+    response = await api.GetMeetSectionSpeechesRequest(section_id=SECTION_ID, order="141,143", limit=4).do()
+
+    assert response["range"]["順序"] == ["141", "143"]
+    assert response["total"] == 3
+    speeches = response["speeches"]
+    assert {row["文件編號"] for row in speeches} == {DOCUMENT_ID}
+    assert sorted(row["順序"] for row in speeches) == [141, 142, 143]
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_get_meet_speeches() -> None:
+    response = await api.GetMeetSpeechesRequest(meet_id=MEET_ID, document_id=DOCUMENT_ID, order=141, limit=1).do()
+
+    (speech,) = response["speeches"]
+    assert speech["會議代碼"] == MEET_ID
+    assert speech["發言編號"] == SPEECH_ID
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_get_meet_sections() -> None:
+    response = await api.GetMeetSectionsRequest(meet_id=MEET_ID, document_id=DOCUMENT_ID, unit_order=3).do()
+
+    assert response["meet_sections"]
+    assert {row["會議代碼"] for row in response["meet_sections"]} == {MEET_ID}
+    assert {row["文件編號"] for row in response["meet_sections"]} == {DOCUMENT_ID}
+    assert {row["單元序"] for row in response["meet_sections"]} == {3}
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_get_ivod_speeches() -> None:
+    response = await api.GetIvodSpeechesRequest(ivod_id="17856", time_source=api.SpeechTimeSource("gazette-clock")).do()
+
+    (speech,) = response["speeches"]
+    assert speech["發言編號"] == "dangtuan-2026111843_1-0013"
+    assert speech["影片"]["IVOD_ID"] == 17856
+    assert speech["影片"]["秒數"] == 3447
+
+
+@pytest.mark.asyncio
+async def test_swagger_speech_update_lists_meets_with_false_status_filters() -> None:
+    response = await api.ListMeetsRequest(has_ai_transcript=False, has_gazette_speeches=False, limit=1).do()
+
+    assert response["filter"]["資料狀態.有AI逐字稿"] == ["false"]
+    assert response["filter"]["資料狀態.有公報發言"] == ["false"]
+    (meet,) = response["meets"]
+    assert meet["資料狀態"]["有AI逐字稿"] is False
+    assert meet["資料狀態"]["有公報發言"] is False

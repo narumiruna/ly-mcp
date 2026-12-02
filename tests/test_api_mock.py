@@ -1,14 +1,20 @@
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from lymcp import api
 from tests.fixtures import load_json_fixture
 
 RequestFactory = Callable[[], Any]
 SAMPLE_RESPONSE = {"ok": True}
+MEET_ID = "委員會-11-5-20-18"
+SECTION_ID = f"{MEET_ID}|3|4"
+SECTION_WIRE_PATH = "/meet_sections/%E5%A7%94%E5%93%A1%E6%9C%83-11-5-20-18%7C3%7C4"
+SPEECH_ID = "1154904_00004-0141"
 
 
 class FakeAsyncClient:
@@ -456,6 +462,328 @@ async def test_remaining_requests_use_expected_endpoint(
 
     assert response == SAMPLE_RESPONSE
     assert calls == [{"url": expected_url, "method": "GET", "params": expected_params}]
+
+
+def capture_wire_requests(
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, Any],
+    *,
+    status_code: int = 200,
+) -> list[httpx.Request]:
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(status_code, json=payload)
+
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(respond)
+    monkeypatch.setattr(api.httpx, "AsyncClient", lambda **kwargs: client(transport=transport, **kwargs))
+    return requests
+
+
+def assert_wire_request(
+    requests: list[httpx.Request],
+    path: str,
+    params: dict[str, Any] | None = None,
+    *,
+    raw_query_token: bytes | None = None,
+) -> None:
+    (request,) = requests
+    assert request.method == "GET"
+    assert request.url.host == "ly.govapi.tw"
+    assert request.url.raw_path.partition(b"?")[0] == f"/v2{path}".encode()
+    tokens = request.url.query.split(b"&")
+    if raw_query_token is not None:
+        assert tokens.count(raw_query_token) == 1
+        tokens.remove(raw_query_token)
+    assert httpx.QueryParams(b"&".join(tokens).decode()) == httpx.QueryParams(params)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "path_args", "wire_path", "ivod_filter"),
+    [
+        ("ListSpeechesRequest", {}, "/speeches", "ivod_id"),
+        ("GetMeetSpeechesRequest", {"meet_id": MEET_ID}, f"/meets/{quote(MEET_ID)}/speeches", "ivod_id"),
+        ("GetMeetSectionSpeechesRequest", {"section_id": SECTION_ID}, f"{SECTION_WIRE_PATH}/speeches", "ivod_id"),
+        ("GetIvodSpeechesRequest", {"ivod_id": "17856"}, "/ivods/17856/speeches", "ivod_id_query"),
+    ],
+)
+async def test_speech_lists_serialize_filters(
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    path_args: dict[str, str],
+    wire_path: str,
+    ivod_filter: str,
+) -> None:
+    payload = load_json_fixture("speeches_list.json")
+    requests = capture_wire_requests(monkeypatch, payload)
+    request = getattr(api, model)(
+        **path_args,
+        **{ivod_filter: 17504},
+        meeting_code="委員會-11-5-20-19",
+        document_id="1154904_00004",
+        order=0,
+        block_type=api.SpeechBlockType("發言"),
+        speaker="林德福",
+        speaker_role=api.SpeakerRole("委員"),
+        speaker_original="林委員德福",
+        questioning_member="林德福",
+        time_source=api.SpeechTimeSource("gazette-clock"),
+        page=2,
+        limit=7,
+        output_fields=["發言編號", "影片"],
+    )
+
+    assert await request.do() == payload
+    assert_wire_request(
+        requests,
+        wire_path,
+        {
+            "會議代碼": "委員會-11-5-20-19",
+            "文件編號": "1154904_00004",
+            "順序": "0",
+            "區塊種類": "發言",
+            "發言者": "林德福",
+            "發言者身分": "委員",
+            "發言者原文": "林委員德福",
+            "質詢輪次委員": "林德福",
+            "時間來源": "gazette-clock",
+            "IVOD_ID": "17504",
+            "page": "2",
+            "limit": "7",
+            "output_fields": ["發言編號", "影片"],
+        },
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "path_args", "wire_path"),
+    [
+        ("ListSpeechesRequest", {}, "/speeches"),
+        ("GetMeetSectionSpeechesRequest", {"section_id": SECTION_ID}, f"{SECTION_WIRE_PATH}/speeches"),
+    ],
+)
+async def test_speech_range_uses_bare_query_token(
+    monkeypatch: pytest.MonkeyPatch, model: str, path_args: dict[str, str], wire_path: str
+) -> None:
+    payload = load_json_fixture("speeches_list.json")
+    requests = capture_wire_requests(monkeypatch, payload)
+    request = getattr(api, model)(
+        **path_args,
+        order="141,143",
+        document_id="1154904_00004",
+        page=2,
+        limit=7,
+        output_fields=["發言編號", "順序"],
+    )
+
+    assert await request.do() == payload
+    assert_wire_request(
+        requests,
+        wire_path,
+        {"文件編號": "1154904_00004", "page": "2", "limit": "7", "output_fields": ["發言編號", "順序"]},
+        raw_query_token=b"%E9%A0%86%E5%BA%8F:141,143",
+    )
+
+
+@pytest.mark.parametrize("order", [-1, "143,141", "141,143,145", "not-an-order"])
+def test_invalid_speech_order_is_rejected(order: int | str) -> None:
+    with pytest.raises(ValidationError, match="order"):
+        api.ListSpeechesRequest(order=order)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "path_args", "wire_path"),
+    [
+        ("ListMeetSectionsRequest", {}, "/meet_sections"),
+        ("GetMeetSectionsRequest", {"meet_id": MEET_ID}, f"/meets/{quote(MEET_ID)}/meet_sections"),
+    ],
+)
+async def test_section_lists_serialize_filters(
+    monkeypatch: pytest.MonkeyPatch, model: str, path_args: dict[str, str], wire_path: str
+) -> None:
+    payload = load_json_fixture("meet_sections_list.json")
+    requests = capture_wire_requests(monkeypatch, payload)
+    request = getattr(api, model)(
+        **path_args,
+        meeting_code="委員會-11-5-20-19",
+        document_id="1154904_00004",
+        splitter=api.MeetingSplitter("委員會預算審查"),
+        unit_order=3,
+        unit_type="qa",
+        section_type=api.SectionType("person"),
+        label="逐條討論",
+        speaker="林委員德福",
+        limit=1,
+        output_fields=["段落編號"],
+    )
+
+    assert await request.do() == payload
+    assert_wire_request(
+        requests,
+        wire_path,
+        {
+            "會議代碼": "委員會-11-5-20-19",
+            "文件編號": "1154904_00004",
+            "切分器": "委員會預算審查",
+            "單元序": "3",
+            "單元種類": "qa",
+            "段種類": "person",
+            "標籤": "逐條討論",
+            "發言者": "林委員德福",
+            "page": "1",
+            "limit": "1",
+            "output_fields": "段落編號",
+        },
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "path_args", "wire_path", "payload_key", "fixture_name"),
+    [
+        ("GetSpeechRequest", {"speech_id": SPEECH_ID}, f"/speeches/{SPEECH_ID}", "speeches", "speeches_list.json"),
+        (
+            "GetMeetSectionRequest",
+            {"section_id": SECTION_ID},
+            SECTION_WIRE_PATH,
+            "meet_sections",
+            "meet_sections_list.json",
+        ),
+    ],
+)
+async def test_speech_and_section_details_have_no_query(
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    path_args: dict[str, str],
+    wire_path: str,
+    payload_key: str,
+    fixture_name: str,
+) -> None:
+    payload = {"error": False, "id": list(path_args.values()), "data": load_json_fixture(fixture_name)[payload_key][0]}
+    requests = capture_wire_requests(monkeypatch, payload)
+
+    assert await getattr(api, model)(**path_args).do() == payload
+    assert_wire_request(requests, wire_path)
+
+
+@pytest.mark.asyncio
+async def test_section_detail_wraps_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests = capture_wire_requests(monkeypatch, {"error": True, "message": "not found"}, status_code=404)
+
+    with pytest.raises(api.LymcpApiError) as exc_info:
+        await api.GetMeetSectionRequest(section_id="missing|1|2").do()
+
+    assert_wire_request(requests, "/meet_sections/missing%7C1%7C2")
+    error = exc_info.value.to_dict()
+    assert error["type"] == "http_status"
+    assert error["status_code"] == 404
+    assert error["url"] == f"{api.BASE_URL}/meet_sections/missing%7C1%7C2"
+    assert "not found" in str(error["response_excerpt"])
+
+
+@pytest.mark.asyncio
+async def test_speech_detail_preserves_upstream_error_payload_with_status_200(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = {"error": True, "message": "找不到資料"}
+    requests = capture_wire_requests(monkeypatch, payload)
+
+    assert await api.GetSpeechRequest(speech_id="missing-lymcp-record").do() == payload
+    assert_wire_request(requests, "/speeches/missing-lymcp-record")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "path_args", "wire_path"),
+    [
+        ("ListMeetsRequest", {}, "/meets"),
+        ("GetBillMeetsRequest", {"bill_no": "202110213410000"}, "/bills/202110213410000/meets"),
+        ("GetCommitteeMeetsRequest", {"comt_cd": "16"}, "/committees/16/meets"),
+        ("GetLegislatorMeetsRequest", {"term": 11, "name": "韓國瑜"}, f"/legislators/11/{quote('韓國瑜')}/meets"),
+        ("GetVoteMeetsRequest", {"vote_id": "1150101_00002_55"}, "/votes/1150101_00002_55/meets"),
+        ("GetSpeechMeetsRequest", {"speech_id": SPEECH_ID}, f"/speeches/{SPEECH_ID}/meets"),
+        ("GetMeetSectionMeetsRequest", {"section_id": SECTION_ID}, f"{SECTION_WIRE_PATH}/meets"),
+    ],
+)
+@pytest.mark.parametrize(("has_ai_transcript", "has_gazette_speeches"), [(False, True), (True, False), (None, None)])
+async def test_meeting_lists_serialize_data_status_filters(
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    path_args: dict[str, Any],
+    wire_path: str,
+    has_ai_transcript: bool | None,
+    has_gazette_speeches: bool | None,
+) -> None:
+    payload = load_json_fixture("meets_list.json")
+    requests = capture_wire_requests(monkeypatch, payload)
+    request = getattr(api, model)(
+        **path_args,
+        meeting_code=MEET_ID,
+        meeting_attribute="預算審查",
+        agency="內政部",
+        data_splitter=api.MeetingSplitter("委員會預算審查"),
+        has_ai_transcript=has_ai_transcript,
+        has_gazette_speeches=has_gazette_speeches,
+        limit=1,
+    )
+    expected = {
+        "會議代碼": MEET_ID,
+        "會議屬性": "預算審查",
+        "機關": "內政部",
+        "資料狀態.切分器": "委員會預算審查",
+        "page": "1",
+        "limit": "1",
+    }
+    if has_ai_transcript is not None:
+        expected["資料狀態.有AI逐字稿"] = str(has_ai_transcript).lower()
+    if has_gazette_speeches is not None:
+        expected["資料狀態.有公報發言"] = str(has_gazette_speeches).lower()
+
+    assert await request.do() == payload
+    assert_wire_request(requests, wire_path, expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("model", "path_args", "wire_path"),
+    [
+        ("ListInterpellationsRequest", {"term": 11}, "/interpellations"),
+        (
+            "GetLegislatorInterpellationsRequest",
+            {"term": 10, "name": "羅智強", "term_query": 11},
+            f"/legislators/10/{quote('羅智強')}/interpellations",
+        ),
+        (
+            "GetMeetInterpellationsRequest",
+            {"meet_id": "院會-11-2-3", "term": 11},
+            f"/meets/{quote('院會-11-2-3')}/interpellations",
+        ),
+    ],
+)
+async def test_interpellation_lists_serialize_meeting_number_and_code(
+    monkeypatch: pytest.MonkeyPatch, model: str, path_args: dict[str, Any], wire_path: str
+) -> None:
+    requests = capture_wire_requests(monkeypatch, SAMPLE_RESPONSE)
+    request = getattr(api, model)(**path_args, meeting_code="院會-11-2-6", meeting_number=1, limit=1)
+
+    assert await request.do() == SAMPLE_RESPONSE
+    assert_wire_request(
+        requests, wire_path, {"屆": "11", "會次": "1", "會議代碼": "院會-11-2-6", "page": "1", "limit": "1"}
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interpellation_id", ["11-1-1", "11-1-1-1", "custom-id"])
+async def test_interpellation_detail_forwards_opaque_id(
+    monkeypatch: pytest.MonkeyPatch, interpellation_id: str
+) -> None:
+    requests = capture_wire_requests(monkeypatch, SAMPLE_RESPONSE)
+
+    assert await api.GetInterpellationRequest(interpellation_id=interpellation_id).do() == SAMPLE_RESPONSE
+    assert_wire_request(requests, f"/interpellations/{interpellation_id}")
 
 
 @pytest.mark.asyncio
