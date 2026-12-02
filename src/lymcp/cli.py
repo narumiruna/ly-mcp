@@ -14,7 +14,9 @@ from lymcp.commands.law_contents import app as law_contents_app
 from lymcp.commands.law_versions import app as law_versions_app
 from lymcp.commands.laws import app as laws_app
 from lymcp.commands.legislators import app as legislators_app
+from lymcp.commands.meet_sections import app as meet_sections_app
 from lymcp.commands.meets import app as meets_app
+from lymcp.commands.speeches import app as speeches_app
 from lymcp.commands.support import _run
 from lymcp.commands.support import configure_output
 from lymcp.commands.votes import app as votes_app
@@ -31,6 +33,8 @@ app.add_typer(law_versions_app, name="law-versions")
 app.add_typer(law_contents_app, name="law-contents")
 app.add_typer(legislators_app, name="legislators")
 app.add_typer(meets_app, name="meets")
+app.add_typer(meet_sections_app, name="meet-sections")
+app.add_typer(speeches_app, name="speeches")
 app.add_typer(votes_app, name="votes")
 
 COMMAND_INVENTORY: tuple[tuple[str, ...], ...] = (
@@ -52,6 +56,7 @@ COMMAND_INVENTORY: tuple[tuple[str, ...], ...] = (
     ("interpellations", "get"),
     ("ivods", "list"),
     ("ivods", "get"),
+    ("ivods", "speeches"),
     ("laws", "list"),
     ("laws", "get"),
     ("laws", "progress"),
@@ -73,6 +78,15 @@ COMMAND_INVENTORY: tuple[tuple[str, ...], ...] = (
     ("meets", "bills"),
     ("meets", "interpellations"),
     ("meets", "ivods"),
+    ("meets", "speeches"),
+    ("meets", "meet-sections"),
+    ("meet-sections", "list"),
+    ("meet-sections", "get"),
+    ("meet-sections", "meets"),
+    ("meet-sections", "speeches"),
+    ("speeches", "list"),
+    ("speeches", "get"),
+    ("speeches", "meets"),
     ("votes", "list"),
     ("votes", "get"),
     ("votes", "meets"),

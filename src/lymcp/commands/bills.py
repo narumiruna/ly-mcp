@@ -3,6 +3,11 @@ from typing import Any
 import typer
 
 from lymcp import api
+from lymcp.commands.support import Agency
+from lymcp.commands.support import DataSplitter
+from lymcp.commands.support import HasAiTranscript
+from lymcp.commands.support import HasGazetteSpeeches
+from lymcp.commands.support import MeetingAttribute
 from lymcp.commands.support import _fields
 from lymcp.commands.support import _run
 
@@ -128,6 +133,11 @@ def get_bill_meets(
     page: int = 1,
     limit: int = 20,
     fields: str | None = typer.Option(None, "--fields", help="Comma-separated upstream output fields."),
+    meeting_attribute: MeetingAttribute = None,
+    agency: Agency = None,
+    data_splitter: DataSplitter = None,
+    has_ai_transcript: HasAiTranscript = None,
+    has_gazette_speeches: HasGazetteSpeeches = None,
 ) -> None:
     """Get bill deliberation records."""
     _run(
@@ -146,6 +156,11 @@ def get_bill_meets(
             page=page,
             limit=limit,
             output_fields=_fields(fields),
+            meeting_attribute=meeting_attribute,
+            agency=agency,
+            data_splitter=data_splitter,
+            has_ai_transcript=has_ai_transcript,
+            has_gazette_speeches=has_gazette_speeches,
         ),
         "Failed to get bill meets",
     )

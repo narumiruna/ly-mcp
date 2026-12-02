@@ -1,4 +1,4 @@
-import re
+from enum import Enum
 from pathlib import Path
 from typing import Any
 from typing import Protocol
@@ -6,6 +6,7 @@ from typing import cast
 from typing import get_args
 from typing import get_origin
 
+import httpx
 import pytest
 import typer
 import yaml
@@ -34,6 +35,7 @@ ENDPOINT_COVERAGE: dict[str, tuple[str, tuple[str, ...]]] = {
     "/interpellations/{id}": ("get_interpellation", ("interpellations", "get")),
     "/ivods": ("list_ivods", ("ivods", "list")),
     "/ivods/{id}": ("get_ivod", ("ivods", "get")),
+    "/ivods/{id}/speeches": ("get_ivod_speeches", ("ivods", "speeches")),
     "/laws": ("list_laws", ("laws", "list")),
     "/laws/{id}": ("get_law", ("laws", "get")),
     "/laws/{id}/progress": ("get_law_progress", ("laws", "progress")),
@@ -64,6 +66,15 @@ ENDPOINT_COVERAGE: dict[str, tuple[str, tuple[str, ...]]] = {
     "/meets/{id}/ivods": ("get_meet_ivods", ("meets", "ivods")),
     "/meets/{id}/bills": ("get_meet_bills", ("meets", "bills")),
     "/meets/{id}/interpellations": ("get_meet_interpellations", ("meets", "interpellations")),
+    "/meets/{id}/speeches": ("get_meet_speeches", ("meets", "speeches")),
+    "/meets/{id}/meet_sections": ("get_meet_sections", ("meets", "meet-sections")),
+    "/meet_sections": ("list_meet_sections", ("meet-sections", "list")),
+    "/meet_sections/{id}": ("get_meet_section", ("meet-sections", "get")),
+    "/meet_sections/{id}/meets": ("get_meet_section_meets", ("meet-sections", "meets")),
+    "/meet_sections/{id}/speeches": ("get_meet_section_speeches", ("meet-sections", "speeches")),
+    "/speeches": ("list_speeches", ("speeches", "list")),
+    "/speeches/{id}": ("get_speech", ("speeches", "get")),
+    "/speeches/{id}/meets": ("get_speech_meets", ("speeches", "meets")),
     "/votes": ("list_votes", ("votes", "list")),
     "/votes/{id}": ("get_vote", ("votes", "get")),
     "/votes/{id}/meets": ("get_vote_meets", ("votes", "meets")),
@@ -93,6 +104,7 @@ REQUEST_COVERAGE: dict[str, str] = {
     "/interpellations/{id}": "GetInterpellationRequest",
     "/ivods": "ListIvodsRequest",
     "/ivods/{id}": "GetIvodRequest",
+    "/ivods/{id}/speeches": "GetIvodSpeechesRequest",
     "/laws": "ListLawsRequest",
     "/laws/{id}": "GetLawRequest",
     "/laws/{id}/progress": "GetLawProgressRequest",
@@ -114,6 +126,15 @@ REQUEST_COVERAGE: dict[str, str] = {
     "/meets/{id}/ivods": "GetMeetIvodsRequest",
     "/meets/{id}/bills": "GetMeetBillsRequest",
     "/meets/{id}/interpellations": "GetMeetInterpellationsRequest",
+    "/meets/{id}/speeches": "GetMeetSpeechesRequest",
+    "/meets/{id}/meet_sections": "GetMeetSectionsRequest",
+    "/meet_sections": "ListMeetSectionsRequest",
+    "/meet_sections/{id}": "GetMeetSectionRequest",
+    "/meet_sections/{id}/meets": "GetMeetSectionMeetsRequest",
+    "/meet_sections/{id}/speeches": "GetMeetSectionSpeechesRequest",
+    "/speeches": "ListSpeechesRequest",
+    "/speeches/{id}": "GetSpeechRequest",
+    "/speeches/{id}/meets": "GetSpeechMeetsRequest",
     "/votes": "ListVotesRequest",
     "/votes/{id}": "GetVoteRequest",
     "/votes/{id}/meets": "GetVoteMeetsRequest",
@@ -125,14 +146,12 @@ def swagger_contract() -> dict[str, Any]:
     return yaml.safe_load(swagger.read_text(encoding="utf-8"))
 
 
-def swagger_paths() -> set[str]:
-    swagger = Path(__file__).parents[1] / "swagger.yaml"
-    return set(re.findall(r"^  (/[^:]+):$", swagger.read_text(encoding="utf-8"), flags=re.MULTILINE))
-
-
 def sample_value(annotation: Any) -> object:
     candidates = (annotation, *get_args(annotation))
-    if int in candidates:
+    for candidate in candidates:
+        if isinstance(candidate, type) and issubclass(candidate, Enum):
+            return next(iter(candidate)).value
+    if int in candidates or any(int in get_args(candidate) for candidate in candidates):
         return 1
     if bool in candidates:
         return True
@@ -154,7 +173,7 @@ async def test_swagger_endpoints_match_mcp_tools_and_cli_commands() -> None:
     cli_root = typer.main.get_command(cli.app)
     contract = swagger_contract()
 
-    assert set(ENDPOINT_COVERAGE) == swagger_paths()
+    assert set(ENDPOINT_COVERAGE) == set(contract["paths"])
     assert {tool for tool, _ in ENDPOINT_COVERAGE.values()} == set(tools)
     assert {command for _, command in ENDPOINT_COVERAGE.values()} == set(cli.COMMAND_INVENTORY)
 
@@ -167,38 +186,40 @@ async def test_swagger_endpoints_match_mcp_tools_and_cli_commands() -> None:
 
 
 @pytest.mark.asyncio
-async def test_swagger_query_parameters_are_serialized(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured_params: dict[str, object] = {}
+async def test_swagger_request_paths_and_query_parameters_are_serialized(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[httpx.URL, str, set[str]]] = []
 
     async def fake_make_api_request(
         url: str,
         method: str = "GET",
         params: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        del url, method
-        captured_params.update(params or {})
+        calls.append((httpx.URL(url), method, set(params or ())))
         return {}
 
     monkeypatch.setattr(api, "make_api_request", fake_make_api_request)
     contract = swagger_contract()
-    missing_by_endpoint: dict[str, list[str]] = {}
+    assert set(REQUEST_COVERAGE) == set(contract["paths"])
 
-    assert set(REQUEST_COVERAGE) == swagger_paths()
     for endpoint, request_name in REQUEST_COVERAGE.items():
         request_class: type[BaseModel] = getattr(api, request_name)
         values = {name: sample_value(field.annotation) for name, field in request_class.model_fields.items()}
-        captured_params.clear()
+        parameters = contract["paths"][endpoint]["get"].get("parameters", [])
+        path_params = [param for param in parameters if param["in"] == "path"]
+        required_fields = [name for name, field in request_class.model_fields.items() if field.is_required()]
+        path_values = {}
+        for param, name in zip(path_params, required_fields, strict=True):
+            value = param.get("example", values[name])
+            values[name] = value
+            path_values[param["name"]] = value
 
+        calls.clear()
         request = cast(RequestWithDo, request_class(**values))
         await request.do()
 
-        expected = {
-            parameter["name"]
-            for parameter in contract["paths"][endpoint]["get"].get("parameters", [])
-            if parameter.get("in") == "query"
-        }
-        missing = expected - set(captured_params)
-        if missing:
-            missing_by_endpoint[endpoint] = sorted(missing)
-
-    assert missing_by_endpoint == {}
+        expected = {param["name"] for param in parameters if param["in"] == "query"}
+        assert len(calls) == 1, endpoint
+        url, method, query_keys = calls[0]
+        assert method == "GET", endpoint
+        assert url.path == httpx.URL(api.BASE_URL).path + endpoint.format(**path_values), endpoint
+        assert query_keys == expected, endpoint

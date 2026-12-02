@@ -8,6 +8,7 @@ from lymcp.api import GetBillMeetsRequest
 from lymcp.api import GetBillRelatedBillsRequest
 from lymcp.api import GetBillRequest
 from lymcp.api import ListBillRequest
+from lymcp.api import MeetingSplitter
 from lymcp.tools.support import serialize_tool_error as _serialize_tool_error
 
 
@@ -157,6 +158,11 @@ async def get_bill_meets(
     output_fields: Annotated[
         list[str] | None, Field(description="自訂回傳欄位（如需指定欄位，請填寫欄位名稱列表）")
     ] = None,
+    meeting_attribute: Annotated[str | None, Field(description="會議屬性，例：預算審查")] = None,
+    agency: Annotated[str | None, Field(description="會議事由提到的中央機關，例：內政部")] = None,
+    data_splitter: Annotated[MeetingSplitter | None, Field(description="會議紀錄切分器，有段落目錄時適用")] = None,
+    has_ai_transcript: Annotated[bool | None, Field(description="是否有 Full 影片的 AI 逐字稿")] = None,
+    has_gazette_speeches: Annotated[bool | None, Field(description="是否有公報發言索引")] = None,
 ) -> str:
     """
     取得特定議案的相關會議列表。
@@ -176,6 +182,11 @@ async def get_bill_meets(
         page: 頁數，預設1
         limit: 每頁筆數，預設20
         output_fields: 自訂回傳欄位
+        meeting_attribute: 會議屬性
+        agency: 會議事由提到的中央機關
+        data_splitter: 會議紀錄切分器
+        has_ai_transcript: 是否有 Full 影片的 AI 逐字稿
+        has_gazette_speeches: 是否有公報發言索引
 
     Returns:
         str: JSON 格式，包含該議案在各會議中的審議紀錄（會議資訊、審議結果、發言紀錄等）。
@@ -199,6 +210,11 @@ async def get_bill_meets(
             page=page,
             limit=limit,
             output_fields=output_fields or [],
+            meeting_attribute=meeting_attribute,
+            agency=agency,
+            data_splitter=data_splitter,
+            has_ai_transcript=has_ai_transcript,
+            has_gazette_speeches=has_gazette_speeches,
         )
         resp = await req.do()
         return json.dumps(resp, ensure_ascii=False, indent=2)

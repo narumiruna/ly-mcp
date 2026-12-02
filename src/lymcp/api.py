@@ -1,7 +1,11 @@
+from enum import StrEnum
+from typing import Annotated
 from typing import Final
+from urllib.parse import quote
 
 import httpx
 from loguru import logger
+from pydantic import AfterValidator
 from pydantic import BaseModel
 from pydantic import Field
 
@@ -88,6 +92,75 @@ async def make_api_request(url: str, method: str = "GET", params: dict | None = 
             ) from e
 
 
+class MeetingSplitter(StrEnum):
+    PLENARY = "院會"
+    COMMITTEE_BUDGET_REVIEW = "委員會預算審查"
+    PUBLIC_HEARING = "公聽會"
+    CAUCUS_NEGOTIATION = "黨團協商"
+
+
+class SpeechBlockType(StrEnum):
+    SPEECH = "發言"
+    CHAIR_PROCEDURE = "主席程序"
+    ATTACHMENT = "附件"
+    MINUTES = "議事錄"
+    VOTE_ANNOUNCEMENT = "宣讀表決"
+    HEADER = "標題"
+
+
+class SpeakerRole(StrEnum):
+    LEGISLATOR = "委員"
+    CHAIR = "主席"
+    OFFICIAL = "官員"
+    OTHER = "其他"
+
+
+class SpeechTimeSource(StrEnum):
+    GAZETTE_CLOCK = "gazette-clock"
+    CLIP = "clip"
+    INTERPOLATED = "interpolated"
+
+
+class SectionType(StrEnum):
+    PERSON = "person"
+    CASE = "case"
+    STAGE = "stage"
+    GROUP = "group"
+    PROCEDURE = "procedure"
+    ATTACHMENT = "attachment"
+
+
+def _validate_order_range(value: str) -> str:
+    start, end = map(int, value.split(","))
+    if start > end:
+        raise ValueError("Speech order range start must not exceed its end")
+    return value
+
+
+SpeechOrder = (
+    Annotated[int, Field(ge=0)]
+    | Annotated[str, Field(pattern=r"^[0-9]+,[0-9]+$"), AfterValidator(_validate_order_range)]
+)
+
+
+class _MeetingSearchFilters(BaseModel):
+    meeting_attribute: str | None = Field(default=None, serialization_alias=translate["meeting_attribute"])
+    agency: str | None = Field(default=None, serialization_alias=translate["agency"])
+    data_splitter: MeetingSplitter | None = Field(default=None, serialization_alias=translate["data_splitter"])
+    has_ai_transcript: bool | None = Field(default=None, serialization_alias=translate["has_ai_transcript"])
+    has_gazette_speeches: bool | None = Field(default=None, serialization_alias=translate["has_gazette_speeches"])
+
+
+class _ListRequest(BaseModel):
+    page: int = 1
+    limit: int = 20
+    output_fields: list[str] = Field(default_factory=list)
+
+    async def _get_page(self, path: str, *, exclude: set[str] | None = None) -> dict:
+        params = self.model_dump(mode="json", exclude_none=True, by_alias=True, exclude=exclude)
+        return await make_api_request(url=f"{BASE_URL}{path}", params=params)
+
+
 class GetStatRequest(BaseModel):
     async def do(self) -> dict:
         logger.info("Getting statistics")
@@ -134,7 +207,7 @@ class GetBillRequest(BaseModel):
         )
 
 
-class GetBillMeetsRequest(BaseModel):
+class GetBillMeetsRequest(_MeetingSearchFilters):
     bill_no: str = Field(..., serialization_alias=translate["bill_no"])
     term: int | None = Field(default=None, serialization_alias=translate["term"])
     meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])
@@ -205,7 +278,7 @@ class GetCommitteeRequest(BaseModel):
         )
 
 
-class GetCommitteeMeetsRequest(BaseModel):
+class GetCommitteeMeetsRequest(_MeetingSearchFilters):
     comt_cd: str = Field(..., serialization_alias=translate["comt_cd"])
     term: int | None = Field(default=None, serialization_alias=translate["term"])
     meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])
@@ -312,6 +385,7 @@ class ListInterpellationsRequest(BaseModel):
     term: int | None = Field(default=None, serialization_alias=translate["term"])
     session: int | None = Field(default=None, serialization_alias=translate["session"])
     meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])
+    meeting_number: int | None = Field(default=None, serialization_alias=translate["meeting_number"])
     page: int = 1
     limit: int = 20
     output_fields: list[str] = Field(default_factory=list)
@@ -342,6 +416,7 @@ class GetLegislatorInterpellationsRequest(BaseModel):
     term_query: int | None = Field(default=None, serialization_alias=translate["term"])
     session: int | None = Field(default=None, serialization_alias=translate["session"])
     meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])
+    meeting_number: int | None = Field(default=None, serialization_alias=translate["meeting_number"])
     page: int = 1
     limit: int = 20
     output_fields: list[str] = Field(default_factory=list)
@@ -686,7 +761,7 @@ class GetLegislatorCosignBillsRequest(BaseModel):
         )
 
 
-class GetLegislatorMeetsRequest(BaseModel):
+class GetLegislatorMeetsRequest(_MeetingSearchFilters):
     term: int = Field(...)
     name: str = Field(...)
     # Meet search parameters
@@ -713,7 +788,7 @@ class GetLegislatorMeetsRequest(BaseModel):
         )
 
 
-class ListMeetsRequest(BaseModel):
+class ListMeetsRequest(_MeetingSearchFilters):
     term: int | None = Field(default=None, serialization_alias=translate["term"])
     meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])
     session: int | None = Field(default=None, serialization_alias=translate["session"])
@@ -784,6 +859,7 @@ class GetMeetInterpellationsRequest(BaseModel):
     term: int | None = Field(default=None, serialization_alias=translate["term"])
     session: int | None = Field(default=None, serialization_alias=translate["session"])
     meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])
+    meeting_number: int | None = Field(default=None, serialization_alias=translate["meeting_number"])
     page: int = 1
     limit: int = 20
     output_fields: list[str] = Field(default_factory=list)
@@ -795,6 +871,135 @@ class GetMeetInterpellationsRequest(BaseModel):
             url=f"{BASE_URL}/meets/{self.meet_id}/interpellations",
             params=params,
         )
+
+
+class _SpeechFilters(_ListRequest):
+    term: int | None = Field(default=None, serialization_alias=translate["term"])
+    session: int | None = Field(default=None, serialization_alias=translate["session"])
+    meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])
+    meeting_type: str | None = Field(default=None, serialization_alias=translate["meeting_type"])
+    committee_code: int | None = Field(default=None, serialization_alias=translate["committee_code"])
+    gazette_id: str | None = Field(default=None, serialization_alias=translate["gazette_id"])
+    gazette_agenda_id: str | None = Field(default=None, serialization_alias=translate["gazette_agenda_id"])
+    document_id: str | None = Field(default=None, serialization_alias=translate["document_id"])
+    date: str | None = Field(default=None, serialization_alias=translate["date"])
+    order: SpeechOrder | None = Field(default=None, serialization_alias=translate["order"])
+    block_type: SpeechBlockType | None = Field(default=None, serialization_alias=translate["block_type"])
+    speaker: str | None = Field(default=None, serialization_alias=translate["speaker"])
+    speaker_role: SpeakerRole | None = Field(default=None, serialization_alias=translate["speaker_role"])
+    speaker_original: str | None = Field(default=None, serialization_alias=translate["speaker_original"])
+    questioning_member: str | None = Field(default=None, serialization_alias=translate["questioning_member"])
+    time_source: SpeechTimeSource | None = Field(default=None, serialization_alias=translate["time_source"])
+
+    async def _get_speeches(self, path: str, *, exclude: set[str] | None = None) -> dict:
+        if not isinstance(self.order, str):
+            return await self._get_page(path, exclude=exclude)
+
+        params = self.model_dump(mode="json", exclude_none=True, by_alias=True, exclude=(exclude or set()) | {"order"})
+        query = httpx.QueryParams(params)
+        # Upstream parses ranges only as bare field:start,end tokens, without "=".
+        return await make_api_request(url=f"{BASE_URL}{path}?{query}&{quote(translate['order'])}:{self.order}")
+
+
+class _SpeechListRequest(_SpeechFilters):
+    ivod_id: int | None = Field(default=None, serialization_alias=translate["ivod_id"])
+
+
+class ListSpeechesRequest(_SpeechListRequest):
+    async def do(self) -> dict:
+        return await self._get_speeches("/speeches")
+
+
+class GetSpeechRequest(BaseModel):
+    speech_id: str
+
+    async def do(self) -> dict:
+        return await make_api_request(url=f"{BASE_URL}/speeches/{quote(self.speech_id, safe='')}")
+
+
+class GetMeetSpeechesRequest(_SpeechListRequest):
+    meet_id: str
+
+    async def do(self) -> dict:
+        return await self._get_speeches(f"/meets/{quote(self.meet_id, safe='')}/speeches", exclude={"meet_id"})
+
+
+class GetMeetSectionSpeechesRequest(_SpeechListRequest):
+    section_id: str
+
+    async def do(self) -> dict:
+        return await self._get_speeches(
+            f"/meet_sections/{quote(self.section_id, safe='')}/speeches",
+            exclude={"section_id"},
+        )
+
+
+class GetIvodSpeechesRequest(_SpeechFilters):
+    ivod_id: str
+    ivod_id_query: int | None = Field(default=None, serialization_alias=translate["ivod_id"])
+
+    async def do(self) -> dict:
+        return await self._get_speeches(f"/ivods/{quote(self.ivod_id, safe='')}/speeches", exclude={"ivod_id"})
+
+
+class _MeetSectionFilters(_ListRequest):
+    term: int | None = Field(default=None, serialization_alias=translate["term"])
+    meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])
+    meeting_type: str | None = Field(default=None, serialization_alias=translate["meeting_type"])
+    splitter: MeetingSplitter | None = Field(default=None, serialization_alias=translate["splitter"])
+    date: str | None = Field(default=None, serialization_alias=translate["date"])
+    document_id: str | None = Field(default=None, serialization_alias=translate["document_id"])
+    unit_order: int | None = Field(default=None, serialization_alias=translate["unit_order"])
+    unit_type: str | None = Field(default=None, serialization_alias=translate["unit_type"])
+    section_type: SectionType | None = Field(default=None, serialization_alias=translate["section_type"])
+    label: str | None = Field(default=None, serialization_alias=translate["label"])
+    speaker: str | None = Field(default=None, serialization_alias=translate["speaker"])
+
+
+class ListMeetSectionsRequest(_MeetSectionFilters):
+    async def do(self) -> dict:
+        return await self._get_page("/meet_sections")
+
+
+class GetMeetSectionRequest(BaseModel):
+    section_id: str
+
+    async def do(self) -> dict:
+        return await make_api_request(url=f"{BASE_URL}/meet_sections/{quote(self.section_id, safe='')}")
+
+
+class GetMeetSectionsRequest(_MeetSectionFilters):
+    meet_id: str
+
+    async def do(self) -> dict:
+        return await self._get_page(f"/meets/{quote(self.meet_id, safe='')}/meet_sections", exclude={"meet_id"})
+
+
+class _RelatedMeetingFilters(_MeetingSearchFilters, _ListRequest):
+    term: int | None = Field(default=None, serialization_alias=translate["term"])
+    meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])
+    session: int | None = Field(default=None, serialization_alias=translate["session"])
+    meeting_type: str | None = Field(default=None, serialization_alias=translate["meeting_type"])
+    member: str | None = Field(default=None, serialization_alias=translate["member"])
+    date: str | None = Field(default=None, serialization_alias=translate["date"])
+    committee_code: int | None = Field(default=None, serialization_alias=translate["committee_code"])
+    meet_id: str | None = Field(default=None, serialization_alias=translate["meet_id"])
+    bill_no: str | None = Field(default=None, serialization_alias=translate["bill_no_nested"])
+    law_number: str | None = Field(default=None, serialization_alias=translate["law_number_nested"])
+
+
+class GetSpeechMeetsRequest(_RelatedMeetingFilters):
+    speech_id: str
+
+    async def do(self) -> dict:
+        return await self._get_page(f"/speeches/{quote(self.speech_id, safe='')}/meets", exclude={"speech_id"})
+
+
+class GetMeetSectionMeetsRequest(_RelatedMeetingFilters):
+    section_id: str
+
+    async def do(self) -> dict:
+        return await self._get_page(f"/meet_sections/{quote(self.section_id, safe='')}/meets", exclude={"section_id"})
 
 
 class ListVotesRequest(BaseModel):
@@ -830,7 +1035,7 @@ class GetVoteRequest(BaseModel):
         )
 
 
-class GetVoteMeetsRequest(BaseModel):
+class GetVoteMeetsRequest(_MeetingSearchFilters):
     vote_id: str
     term: int | None = Field(default=None, serialization_alias=translate["term"])
     meeting_code: str | None = Field(default=None, serialization_alias=translate["meeting_code"])

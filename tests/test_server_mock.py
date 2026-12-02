@@ -1,14 +1,29 @@
 import json
 import sys
+from enum import StrEnum
 from typing import Any
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
+from mcp.types import TextContent
 
 from lymcp import api
 from lymcp import server
 from tests.fixtures import load_json_fixture
 
 SAMPLE_RESPONSE = {"ok": True}
+MEET_ID = "委員會-11-5-20-18"
+SECTION_ID = f"{MEET_ID}|3|4"
+SPEECH_ID = "1154904_00004-0141"
+DOCUMENT_ID = "1154904_00004"
+MEETING_FILTERS = {
+    "meeting_attribute": "預算審查",
+    "agency": "內政部",
+    "data_splitter": api.MeetingSplitter.COMMITTEE_BUDGET_REVIEW,
+    "has_ai_transcript": False,
+    "has_gazette_speeches": True,
+}
 
 
 LIST_CONTRACT_CASES = [
@@ -40,6 +55,108 @@ DETAIL_ERROR_CASES = [
         {"vote_id": "invalid_vote"},
         f"{api.BASE_URL}/votes/invalid_vote",
     ),
+    (
+        "get_speech",
+        "GetSpeechRequest",
+        {"speech_id": "invalid_speech"},
+        f"{api.BASE_URL}/speeches/invalid_speech",
+    ),
+    (
+        "get_meet_section",
+        "GetMeetSectionRequest",
+        {"section_id": "missing|3|4"},
+        f"{api.BASE_URL}/meet_sections/missing%7C3%7C4",
+    ),
+    (
+        "get_meet_section_speeches",
+        "GetMeetSectionSpeechesRequest",
+        {"section_id": "missing|3|4"},
+        f"{api.BASE_URL}/meet_sections/missing%7C3%7C4/speeches",
+    ),
+]
+
+
+SPEECH_SECTION_TOOL_CASES = [
+    (
+        "list_speeches",
+        "ListSpeechesRequest",
+        {
+            "order": 0,
+            "speaker": "林德福",
+            "speaker_original": "林委員德福",
+            "block_type": api.SpeechBlockType.SPEECH,
+            "speaker_role": api.SpeakerRole.LEGISLATOR,
+            "time_source": api.SpeechTimeSource.GAZETTE_CLOCK,
+            "ivod_id": 17856,
+            "page": 2,
+            "limit": 2,
+            "output_fields": ["發言編號", "影片.秒數"],
+        },
+        "speeches_list.json",
+        None,
+    ),
+    ("get_speech", "GetSpeechRequest", {"speech_id": SPEECH_ID}, "speeches_list.json", "speeches"),
+    (
+        "get_speech_meets",
+        "GetSpeechMeetsRequest",
+        {"speech_id": SPEECH_ID, "meet_id": "2024102368", **MEETING_FILTERS},
+        "meets_list.json",
+        None,
+    ),
+    (
+        "list_meet_sections",
+        "ListMeetSectionsRequest",
+        {
+            "splitter": api.MeetingSplitter.COMMITTEE_BUDGET_REVIEW,
+            "section_type": api.SectionType.PERSON,
+            "speaker": "林委員德福",
+            "limit": 1,
+        },
+        "meet_sections_list.json",
+        None,
+    ),
+    (
+        "get_meet_section",
+        "GetMeetSectionRequest",
+        {"section_id": SECTION_ID},
+        "meet_sections_list.json",
+        "meet_sections",
+    ),
+    (
+        "get_meet_section_meets",
+        "GetMeetSectionMeetsRequest",
+        {"section_id": SECTION_ID, "meeting_code": MEET_ID, **MEETING_FILTERS},
+        "meets_list.json",
+        None,
+    ),
+    (
+        "get_meet_section_speeches",
+        "GetMeetSectionSpeechesRequest",
+        {"section_id": SECTION_ID, "document_id": DOCUMENT_ID, "order": "141,213", "limit": 2},
+        "speeches_list.json",
+        None,
+    ),
+    (
+        "get_meet_speeches",
+        "GetMeetSpeechesRequest",
+        {"meet_id": MEET_ID, "meeting_code": MEET_ID, "document_id": DOCUMENT_ID, "order": 141},
+        "speeches_list.json",
+        None,
+    ),
+    (
+        "get_meet_sections",
+        "GetMeetSectionsRequest",
+        {"meet_id": MEET_ID, "meeting_code": MEET_ID, "unit_type": "qa", "unit_order": 3},
+        "meet_sections_list.json",
+        None,
+    ),
+    (
+        "get_ivod_speeches",
+        "GetIvodSpeechesRequest",
+        {"ivod_id": "17856", "ivod_id_query": 17856, "time_source": api.SpeechTimeSource.GAZETTE_CLOCK},
+        "speeches_list.json",
+        None,
+    ),
 ]
 
 
@@ -59,6 +176,7 @@ TOOL_RESPONSE_CASES = [
             "law_number": "01177",
             "limit": 1,
             "output_fields": ["會議代碼"],
+            **MEETING_FILTERS,
         },
     ),
     ("get_bill_doc_html", "GetBillDocHtmlRequest", {"bill_no": "202110213410000"}),
@@ -67,7 +185,7 @@ TOOL_RESPONSE_CASES = [
     (
         "get_committee_meets",
         "GetCommitteeMeetsRequest",
-        {"comt_cd": "16", "term": 11, "committee_code": 23, "limit": 1},
+        {"comt_cd": "16", "term": 11, "committee_code": 23, "limit": 1, **MEETING_FILTERS},
     ),
     ("list_gazettes", "ListGazettesRequest", {"limit": 1}),
     ("get_gazette", "GetGazetteRequest", {"gazette_id": "1137701"}),
@@ -89,12 +207,17 @@ TOOL_RESPONSE_CASES = [
         {"issue": 77, "booklet": 1, "term": 11, "limit": 1},
     ),
     ("get_gazette_agenda", "GetGazetteAgendaRequest", {"gazette_agenda_id": "1137701_00001"}),
-    ("list_interpellations", "ListInterpellationsRequest", {"interpellation_member": "羅智強", "limit": 1}),
+    (
+        "list_interpellations",
+        "ListInterpellationsRequest",
+        {"interpellation_member": "羅智強", "meeting_number": 1, "meeting_code": "院會-11-1-2", "limit": 1},
+    ),
+    ("get_interpellation", "GetInterpellationRequest", {"interpellation_id": "11-1-1"}),
     ("get_interpellation", "GetInterpellationRequest", {"interpellation_id": "11-1-1-1"}),
     (
         "get_legislator_interpellations",
         "GetLegislatorInterpellationsRequest",
-        {"term": 11, "name": "韓國瑜", "term_query": 10, "limit": 1},
+        {"term": 11, "name": "韓國瑜", "term_query": 10, "meeting_number": 1, "limit": 1},
     ),
     ("list_ivods", "ListIvodsRequest", {"term": 11, "video_type": "Clip", "limit": 1}),
     ("get_ivod", "GetIvodRequest", {"ivod_id": "156045"}),
@@ -132,9 +255,9 @@ TOOL_RESPONSE_CASES = [
     (
         "get_legislator_meets",
         "GetLegislatorMeetsRequest",
-        {"term": 11, "name": "韓國瑜", "limit": 1},
+        {"term": 11, "name": "韓國瑜", "limit": 1, **MEETING_FILTERS},
     ),
-    ("list_meets", "ListMeetsRequest", {"term": 11, "limit": 1}),
+    ("list_meets", "ListMeetsRequest", {"term": 11, "limit": 1, **MEETING_FILTERS}),
     ("get_meet", "GetMeetRequest", {"meet_id": "院會-11-2-3"}),
     (
         "get_meet_bills",
@@ -144,14 +267,14 @@ TOOL_RESPONSE_CASES = [
     (
         "get_meet_interpellations",
         "GetMeetInterpellationsRequest",
-        {"meet_id": "院會-11-2-3", "term": 11, "limit": 1},
+        {"meet_id": "院會-11-2-3", "term": 11, "meeting_number": 3, "limit": 1},
     ),
     ("list_votes", "ListVotesRequest", {"term": 11, "voting_member": "黃國昌", "limit": 1}),
     ("get_vote", "GetVoteRequest", {"vote_id": "1141921_00002_591"}),
     (
         "get_vote_meets",
         "GetVoteMeetsRequest",
-        {"vote_id": "1141921_00002_591", "term": 11, "limit": 1},
+        {"vote_id": "1141921_00002_591", "term": 11, "limit": 1, **MEETING_FILTERS},
     ),
 ]
 
@@ -161,6 +284,7 @@ OFFLINE_MOCK_TOOL_NAMES = (
     | {tool_name for tool_name, *_ in LIST_CONTRACT_CASES}
     | {tool_name for tool_name, *_ in DETAIL_ERROR_CASES}
     | {tool_name for tool_name, *_ in TOOL_RESPONSE_CASES}
+    | {tool_name for tool_name, *_ in SPEECH_SECTION_TOOL_CASES}
 )
 
 
@@ -196,6 +320,7 @@ def patch_tool_request(
 async def test_registered_tools_have_offline_mock_coverage() -> None:
     tools = await server.mcp.list_tools()
 
+    assert len(tools) == 52
     assert {tool.name for tool in tools} == OFFLINE_MOCK_TOOL_NAMES
 
 
@@ -219,6 +344,34 @@ async def test_aligned_query_parameters_are_exposed_in_tool_schemas() -> None:
     assert "term_query" in tools["get_legislator_interpellations"].input_schema["properties"]
     assert "page" not in tools["get_bill_related_bills"].input_schema["properties"]
     assert "limit" not in tools["get_bill_related_bills"].input_schema["properties"]
+
+    for name in (
+        "list_meets",
+        "get_bill_meets",
+        "get_committee_meets",
+        "get_legislator_meets",
+        "get_vote_meets",
+        "get_speech_meets",
+        "get_meet_section_meets",
+    ):
+        properties = tools[name].input_schema["properties"]
+        assert properties.keys() >= MEETING_FILTERS.keys()
+        for key in ("has_ai_transcript", "has_gazette_speeches"):
+            assert properties[key]["anyOf"] == [{"type": "boolean"}, {"type": "null"}]
+            assert properties[key]["default"] is None
+
+    for name in ("list_interpellations", "get_legislator_interpellations", "get_meet_interpellations"):
+        properties = tools[name].input_schema["properties"]
+        assert properties["meeting_number"]["anyOf"] == [{"type": "integer"}, {"type": "null"}]
+
+    ivod_schema = tools["get_ivod_speeches"].input_schema
+    assert ivod_schema["required"] == ["ivod_id"]
+    assert ivod_schema["properties"]["ivod_id"]["type"] == "string"
+    assert ivod_schema["properties"]["ivod_id_query"]["anyOf"] == [{"type": "integer"}, {"type": "null"}]
+
+    for name in ("list_speeches", "get_meet_speeches", "get_meet_section_speeches", "get_ivod_speeches"):
+        order_options = tools[name].input_schema["properties"]["order"]["anyOf"]
+        assert {option["type"] for option in order_options} == {"integer", "string", "null"}
 
 
 @pytest.mark.asyncio
@@ -251,6 +404,10 @@ async def test_discovery_resources_are_registered_and_readable() -> None:
     assert "Latest Plenary Meeting Bills" in workflow_reference_text
     assert "Law Amendment History" in workflow_reference_text
     assert "list_votes" in workflow_reference_text
+    assert 'order="141,213"' in workflow_reference_text
+    assert "full document, not just the section" in workflow_reference_text
+    assert "影片.秒數" in workflow_reference_text
+    assert "meeting_number" in workflow_reference_text
 
 
 @pytest.mark.asyncio
@@ -454,3 +611,75 @@ async def test_tool_returns_request_response(
     for key, value in call_kwargs.items():
         expected_key = "co_proposer" if tool_name == "get_meet_bills" and key == "co_proposer" else key
         assert calls[0][expected_key] == value
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool_name", "request_class_name", "call_kwargs", "fixture_name", "detail_key"), SPEECH_SECTION_TOOL_CASES
+)
+async def test_speech_and_section_tools_forward_filters_and_return_fixture_json(
+    monkeypatch: pytest.MonkeyPatch,
+    tool_name: str,
+    request_class_name: str,
+    call_kwargs: dict[str, Any],
+    fixture_name: str,
+    detail_key: str | None,
+) -> None:
+    fixture = load_json_fixture(fixture_name)
+    expected_response = {"data": fixture[detail_key][0]} if detail_key else fixture
+    calls: list[dict[str, Any]] = []
+
+    class StubToolRequest(StubRequest):
+        def __init__(self, **kwargs: Any) -> None:
+            calls.append(kwargs)
+            super().__init__(expected_response)
+
+    patch_tool_request(monkeypatch, tool_name, request_class_name, StubToolRequest)
+
+    arguments = {key: value.value if isinstance(value, StrEnum) else value for key, value in call_kwargs.items()}
+    result = await server.mcp.call_tool(tool_name, arguments)
+
+    assert isinstance(result, CallToolResult)
+    assert not result.is_error
+    assert len(result.content) == 1
+    assert isinstance(result.content[0], TextContent)
+    assert json.loads(result.content[0].text) == expected_response
+    assert len(calls) == 1
+    for key, value in call_kwargs.items():
+        assert type(calls[0][key]) is type(value)
+        assert calls[0][key] == value
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filters", [{"block_type": "unknown"}, {"order": "141:143"}, {"order": "143,141"}])
+async def test_speech_tool_rejects_invalid_filter_values(
+    monkeypatch: pytest.MonkeyPatch, filters: dict[str, str]
+) -> None:
+    def unexpected_request(**_: Any) -> StubRequest:
+        pytest.fail("Invalid arguments reached the API request")
+
+    patch_tool_request(monkeypatch, "list_speeches", "ListSpeechesRequest", unexpected_request)
+
+    with pytest.raises(ToolError, match=next(iter(filters))):
+        await server.mcp.call_tool("list_speeches", filters)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filters", [{}, {"has_ai_transcript": False, "has_gazette_speeches": True}])
+async def test_meeting_status_filters_preserve_omitted_and_explicit_values(
+    monkeypatch: pytest.MonkeyPatch, filters: dict[str, bool]
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    class StubListMeetsRequest(StubRequest):
+        def __init__(self, **kwargs: Any) -> None:
+            calls.append(kwargs)
+            super().__init__(SAMPLE_RESPONSE)
+
+    patch_tool_request(monkeypatch, "list_meets", "ListMeetsRequest", StubListMeetsRequest)
+
+    await server.mcp.call_tool("list_meets", filters)
+
+    assert len(calls) == 1
+    assert calls[0]["has_ai_transcript"] is filters.get("has_ai_transcript")
+    assert calls[0]["has_gazette_speeches"] is filters.get("has_gazette_speeches")

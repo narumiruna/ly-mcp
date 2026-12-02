@@ -1,7 +1,11 @@
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
+import httpx
+import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from lymcp import api
@@ -9,6 +13,9 @@ from lymcp import cli
 from tests.fixtures import load_json_fixture
 
 runner = CliRunner()
+MEET_ID = "委員會-11-5-20-18"
+SECTION_ID = f"{MEET_ID}|3|4"
+SPEECH_ID = "1154904_00004-0141"
 
 
 class StubRequest:
@@ -19,11 +26,11 @@ class StubRequest:
         return self.response
 
 
-def recording_request(calls: list[dict[str, Any]]) -> type[StubRequest]:
+def recording_request(calls: list[dict[str, Any]], response: dict[str, Any] | None = None) -> type[StubRequest]:
     class RecordingRequest(StubRequest):
         def __init__(self, **kwargs: Any) -> None:
             calls.append(kwargs)
-            super().__init__({"ok": True})
+            super().__init__({"ok": True} if response is None else response)
 
     return RecordingRequest
 
@@ -36,18 +43,53 @@ def test_root_help_lists_agent_friendly_command_groups() -> None:
     assert "laws" in result.stdout
     assert "meets" in result.stdout
     assert "legislators" in result.stdout
+    assert "meet-sections" in result.stdout
+    assert "speeches" in result.stdout
     assert "votes" in result.stdout
 
 
 def test_command_inventory_matches_mcp_tool_coverage() -> None:
-    assert len(cli.COMMAND_INVENTORY) == 42
-    assert ("stat",) in cli.COMMAND_INVENTORY
-    assert ("bills", "list") in cli.COMMAND_INVENTORY
-    assert ("law-versions", "contents") in cli.COMMAND_INVENTORY
-    assert ("meets", "ivods") in cli.COMMAND_INVENTORY
-    assert ("votes", "list") in cli.COMMAND_INVENTORY
-    assert ("votes", "get") in cli.COMMAND_INVENTORY
-    assert ("votes", "meets") in cli.COMMAND_INVENTORY
+    assert len(set(cli.COMMAND_INVENTORY)) == len(cli.COMMAND_INVENTORY) == 52
+    assert {
+        ("stat",),
+        ("bills", "list"),
+        ("ivods", "speeches"),
+        ("law-versions", "contents"),
+        ("meets", "ivods"),
+        ("meets", "meet-sections"),
+        ("meets", "speeches"),
+        ("meet-sections", "get"),
+        ("meet-sections", "list"),
+        ("meet-sections", "meets"),
+        ("meet-sections", "speeches"),
+        ("speeches", "get"),
+        ("speeches", "list"),
+        ("speeches", "meets"),
+        ("votes", "list"),
+        ("votes", "get"),
+        ("votes", "meets"),
+    }.issubset(cli.COMMAND_INVENTORY)
+
+
+@pytest.mark.parametrize(
+    ("command", "help_text"),
+    [
+        (["ivods", "speeches"], ["--ivod-id-query", "--fields"]),
+        (["meet-sections", "speeches"], [f"'{SECTION_ID}'", "--order", "141,143"]),
+        (
+            ["votes", "meets"],
+            ["--has-ai-transcript", "--no-ai-transcript", "--has-gazette-speeches", "--no-gazette-speeches"],
+        ),
+        (["interpellations", "list"], ["--meeting-code", "any publication", "--meeting-number", "first publication"]),
+    ],
+)
+def test_command_help_describes_new_options(command: list[str], help_text: list[str]) -> None:
+    result = runner.invoke(cli.app, [*command, "--help"], env={"COLUMNS": "160"})
+
+    assert result.exit_code == 0
+    stdout = Text.from_ansi(result.stdout).plain
+    for text in help_text:
+        assert text in stdout
 
 
 def test_stat_outputs_fixture_json(monkeypatch: Any) -> None:
@@ -271,6 +313,282 @@ def test_vote_commands_pass_filters_and_identifiers(monkeypatch: Any) -> None:
             assert calls[0][key] == value
 
 
+@pytest.mark.parametrize(
+    ("command", "request_name", "path_values"),
+    [
+        (["speeches", "list"], "ListSpeechesRequest", {}),
+        (["meets", "speeches", MEET_ID], "GetMeetSpeechesRequest", {"meet_id": MEET_ID}),
+        (["meet-sections", "speeches", SECTION_ID], "GetMeetSectionSpeechesRequest", {"section_id": SECTION_ID}),
+        (["ivods", "speeches", "17856"], "GetIvodSpeechesRequest", {"ivod_id": "17856"}),
+    ],
+)
+def test_speech_lists_forward_filters_and_output_json(
+    monkeypatch: pytest.MonkeyPatch, command: list[str], request_name: str, path_values: dict[str, str]
+) -> None:
+    ivod_filter = "ivod_id_query" if "ivod_id" in path_values else "ivod_id"
+    response = load_json_fixture("speeches_list.json")
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(api, request_name, recording_request(calls, response))
+
+    result = runner.invoke(
+        cli.app,
+        [
+            *command,
+            "--meeting-code",
+            MEET_ID,
+            "--document-id",
+            "1154904_00004",
+            "--order",
+            "0",
+            "--block-type",
+            "發言",
+            "--speaker",
+            "林德福",
+            "--speaker-role",
+            "委員",
+            "--speaker-original",
+            "林委員德福",
+            "--time-source",
+            "gazette-clock",
+            f"--{ivod_filter.replace('_', '-')}",
+            "17857",
+            "--page",
+            "2",
+            "--limit",
+            "1",
+            "--fields",
+            "發言編號, 影片",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == response
+    assert len(calls) == 1
+    expected = {
+        **path_values,
+        "meeting_code": MEET_ID,
+        "document_id": "1154904_00004",
+        "order": 0,
+        "block_type": api.SpeechBlockType.SPEECH,
+        "speaker": "林德福",
+        "speaker_role": api.SpeakerRole.LEGISLATOR,
+        "speaker_original": "林委員德福",
+        "time_source": api.SpeechTimeSource.GAZETTE_CLOCK,
+        ivod_filter: 17857,
+        "page": 2,
+        "limit": 1,
+        "output_fields": ["發言編號", "影片"],
+    }
+    assert {key: calls[0][key] for key in expected} == expected
+
+
+def test_section_speech_range_sends_a_bare_query_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    response = load_json_fixture("speeches_list.json")
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=response)
+
+    async_client = httpx.AsyncClient
+    monkeypatch.setattr(api.httpx, "AsyncClient", lambda **kwargs: async_client(transport=httpx.MockTransport(respond)))
+
+    result = runner.invoke(
+        cli.app,
+        ["meet-sections", "speeches", SECTION_ID, "--order", "141,143", "--limit", "2", "--fields", "順序"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == response
+    (request,) = requests
+    assert request.method == "GET"
+    raw_path, _, query = request.url.raw_path.partition(b"?")
+    assert raw_path.decode() == f"/v2/meet_sections/{quote(SECTION_ID, safe='')}/speeches"
+    assert set(query.decode().split("&")) == {
+        "page=1",
+        "limit=2",
+        f"output_fields={quote('順序')}",
+        f"{quote('順序')}:141,143",
+    }
+
+
+@pytest.mark.parametrize("order", ["invalid", "143,141", "-1", "141,143,145"])
+def test_speech_list_rejects_invalid_order_before_api_call(monkeypatch: pytest.MonkeyPatch, order: str) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(api, "ListSpeechesRequest", recording_request(calls))
+
+    result = runner.invoke(cli.app, ["speeches", "list", "--order", order])
+
+    assert result.exit_code == 2
+    stderr = Text.from_ansi(result.stderr).plain
+    assert "--order" in stderr
+    assert "inclusive range" in stderr
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    ("command", "request_name"),
+    [
+        (["meet-sections", "list"], "ListMeetSectionsRequest"),
+        (["meets", "meet-sections", MEET_ID], "GetMeetSectionsRequest"),
+    ],
+)
+def test_section_lists_forward_filters_and_output_json(
+    monkeypatch: pytest.MonkeyPatch, command: list[str], request_name: str
+) -> None:
+    response = load_json_fixture("meet_sections_list.json")
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(api, request_name, recording_request(calls, response))
+
+    result = runner.invoke(
+        cli.app,
+        [
+            *command,
+            "--meeting-code",
+            MEET_ID,
+            "--splitter",
+            "委員會預算審查",
+            "--unit-order",
+            "3",
+            "--section-type",
+            "person",
+            "--speaker",
+            "林委員德福",
+            "--limit",
+            "1",
+            "--fields",
+            "段落編號",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == response
+    assert len(calls) == 1
+    assert calls[0].get("meet_id") == (MEET_ID if command[0] == "meets" else None)
+    expected = {
+        "meeting_code": MEET_ID,
+        "splitter": api.MeetingSplitter.COMMITTEE_BUDGET_REVIEW,
+        "unit_order": 3,
+        "section_type": api.SectionType.PERSON,
+        "speaker": "林委員德福",
+        "limit": 1,
+        "output_fields": ["段落編號"],
+    }
+    assert {key: calls[0][key] for key in expected} == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "request_name", "path_values"),
+    [
+        (["meet-sections", "get", SECTION_ID], "GetMeetSectionRequest", {"section_id": SECTION_ID}),
+        (["speeches", "get", SPEECH_ID], "GetSpeechRequest", {"speech_id": SPEECH_ID}),
+        (["interpellations", "get", "11-1-1"], "GetInterpellationRequest", {"interpellation_id": "11-1-1"}),
+        (["interpellations", "get", "11-1-1-1"], "GetInterpellationRequest", {"interpellation_id": "11-1-1-1"}),
+    ],
+)
+def test_gazette_and_interpellation_detail_commands_preserve_string_ids(
+    monkeypatch: pytest.MonkeyPatch, command: list[str], request_name: str, path_values: dict[str, str]
+) -> None:
+    response = {"data": path_values}
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(api, request_name, recording_request(calls, response))
+
+    result = runner.invoke(cli.app, command)
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == response
+    assert calls == [path_values]
+
+
+@pytest.mark.parametrize(
+    ("command", "request_name"),
+    [
+        (["meets", "list"], "ListMeetsRequest"),
+        (["bills", "meets", "202110213410000"], "GetBillMeetsRequest"),
+        (["committees", "meets", "20"], "GetCommitteeMeetsRequest"),
+        (["legislators", "meets", "11", "林德福"], "GetLegislatorMeetsRequest"),
+        (["votes", "meets", "1141921_00002_591"], "GetVoteMeetsRequest"),
+        (["speeches", "meets", SPEECH_ID], "GetSpeechMeetsRequest"),
+        (["meet-sections", "meets", SECTION_ID], "GetMeetSectionMeetsRequest"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("flags", "has_ai_transcript", "has_gazette_speeches"),
+    [
+        ([], None, None),
+        (["--has-ai-transcript", "--no-gazette-speeches"], True, False),
+        (["--no-ai-transcript", "--has-gazette-speeches"], False, True),
+    ],
+)
+def test_meeting_filters_preserve_omitted_and_explicit_boolean_values(
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+    request_name: str,
+    flags: list[str],
+    has_ai_transcript: bool | None,
+    has_gazette_speeches: bool | None,
+) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(api, request_name, recording_request(calls))
+
+    result = runner.invoke(
+        cli.app,
+        [
+            *command,
+            "--meeting-code",
+            MEET_ID,
+            "--meeting-attribute",
+            "預算審查",
+            "--agency",
+            "內政部",
+            "--data-splitter",
+            "委員會預算審查",
+            "--fields",
+            "會議代碼",
+            *flags,
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert len(calls) == 1
+    if command[0] == "speeches":
+        assert calls[0]["speech_id"] == SPEECH_ID
+    if command[0] == "meet-sections":
+        assert calls[0]["section_id"] == SECTION_ID
+    expected = {
+        "meeting_code": MEET_ID,
+        "meeting_attribute": "預算審查",
+        "agency": "內政部",
+        "data_splitter": api.MeetingSplitter.COMMITTEE_BUDGET_REVIEW,
+        "output_fields": ["會議代碼"],
+    }
+    assert {key: calls[0][key] for key in expected} == expected
+    assert calls[0]["has_ai_transcript"] is has_ai_transcript
+    assert calls[0]["has_gazette_speeches"] is has_gazette_speeches
+
+
+@pytest.mark.parametrize(
+    ("command", "request_name"),
+    [
+        (["interpellations", "list"], "ListInterpellationsRequest"),
+        (["legislators", "interpellations", "11", "林德福"], "GetLegislatorInterpellationsRequest"),
+        (["meets", "interpellations", "院會-11-1-1"], "GetMeetInterpellationsRequest"),
+    ],
+)
+def test_interpellation_lists_keep_meeting_code_and_number_separate(
+    monkeypatch: pytest.MonkeyPatch, command: list[str], request_name: str
+) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(api, request_name, recording_request(calls))
+
+    result = runner.invoke(cli.app, [*command, "--meeting-code", "院會-11-1-3", "--meeting-number", "1"])
+
+    assert result.exit_code == 0, result.output
+    assert len(calls) == 1
+    assert calls[0]["meeting_code"] == "院會-11-1-3"
+    assert calls[0]["meeting_number"] == 1
+
+
 def test_get_bill_outputs_compact_json(monkeypatch: Any) -> None:
     expected_response = load_json_fixture("bill_detail.json")
 
@@ -299,20 +617,30 @@ def test_output_writes_successful_json_to_file(monkeypatch: Any, tmp_path: Path)
     assert json.loads(output_path.read_text(encoding="utf-8")) == expected_response
 
 
-def test_api_error_outputs_json_to_stderr(monkeypatch: Any) -> None:
+@pytest.mark.parametrize(
+    ("command", "request_name", "upstream_path"),
+    [
+        (["bills", "get"], "GetBillRequest", "/bills/invalid"),
+        (["speeches", "get"], "GetSpeechRequest", "/speeches/invalid"),
+        (["meet-sections", "get"], "GetMeetSectionRequest", "/meet_sections/invalid"),
+    ],
+)
+def test_api_error_outputs_json_to_stderr(
+    monkeypatch: pytest.MonkeyPatch, command: list[str], request_name: str, upstream_path: str
+) -> None:
     class StubErrorRequest:
         async def do(self) -> dict[str, Any]:
             raise api.LymcpApiError(
                 "http_status",
                 "Upstream API returned HTTP 404",
-                url=f"{api.BASE_URL}/bills/invalid",
+                url=f"{api.BASE_URL}{upstream_path}",
                 status_code=404,
                 response_excerpt="not found",
             )
 
-    monkeypatch.setattr(cli.api, "GetBillRequest", lambda **kwargs: StubErrorRequest())
+    monkeypatch.setattr(api, request_name, lambda **kwargs: StubErrorRequest())
 
-    result = runner.invoke(cli.app, ["bills", "get", "invalid"])
+    result = runner.invoke(cli.app, [*command, "invalid"])
 
     assert result.exit_code == 1
     assert result.stdout == ""

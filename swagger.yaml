@@ -284,6 +284,13 @@ paths:
           schema:
             type: 'string'
         -
+          name: '會議屬性'
+          in: 'query'
+          description: '會議屬性，一場會議可有多個 [例: 預算審查]（院會、施政報告、總質詢、同意權行使、三讀、覆議案、不信任案、臨時會、人事審查、預算審查、法案審查、業務報告質詢、公聽會、黨團協商、考察、選舉召集委員、程序委員會、其他）'
+          required: false
+          schema:
+            type: 'string'
+        -
           name: '會議資料.出席委員'
           in: 'query'
           description: '會議資料.出席委員 [例: 陳秀寳]'
@@ -318,6 +325,39 @@ paths:
           required: false
           schema:
             type: 'string'
+        -
+          name: '機關'
+          in: 'query'
+          description: '會議事由提到的中央機關（依機關名稱清單比對，不分邀請列席或預算審查）[例: 內政部]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '資料狀態.切分器'
+          in: 'query'
+          description: '會議紀錄切分器（有段落目錄的會議才有）[例: 委員會預算審查]'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 院會
+              - 委員會預算審查
+              - 公聽會
+              - 黨團協商
+        -
+          name: '資料狀態.有AI逐字稿'
+          in: 'query'
+          description: '有沒有 Full 影片的 AI 逐字稿 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
+        -
+          name: '資料狀態.有公報發言'
+          in: 'query'
+          description: '公報發言索引（/speeches）有沒有這場 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
         -
           name: '議事網資料.關係文書.議案.法律編號'
           in: 'query'
@@ -482,6 +522,13 @@ paths:
           schema:
             type: 'string'
         -
+          name: '會議屬性'
+          in: 'query'
+          description: '會議屬性，一場會議可有多個 [例: 預算審查]（院會、施政報告、總質詢、同意權行使、三讀、覆議案、不信任案、臨時會、人事審查、預算審查、法案審查、業務報告質詢、公聽會、黨團協商、考察、選舉召集委員、程序委員會、其他）'
+          required: false
+          schema:
+            type: 'string'
+        -
           name: '會議資料.出席委員'
           in: 'query'
           description: '會議資料.出席委員 [例: 陳秀寳]'
@@ -516,6 +563,39 @@ paths:
           required: false
           schema:
             type: 'string'
+        -
+          name: '機關'
+          in: 'query'
+          description: '會議事由提到的中央機關（依機關名稱清單比對，不分邀請列席或預算審查）[例: 內政部]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '資料狀態.切分器'
+          in: 'query'
+          description: '會議紀錄切分器（有段落目錄的會議才有）[例: 委員會預算審查]'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 院會
+              - 委員會預算審查
+              - 公聽會
+              - 黨團協商
+        -
+          name: '資料狀態.有AI逐字稿'
+          in: 'query'
+          description: '有沒有 Full 影片的 AI 逐字稿 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
+        -
+          name: '資料狀態.有公報發言'
+          in: 'query'
+          description: '公報發言索引（/speeches）有沒有這場 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
         -
           name: '議事網資料.關係文書.議案.法律編號'
           in: 'query'
@@ -865,10 +945,17 @@ paths:
         -
           name: '會議代碼'
           in: 'query'
-          description: '會議代碼 [例: 院會-11-2-6]'
+          description: '會議代碼，列入該次院會關係文書的質詢（同一則可能刊登於多次會議） [例: 院會-11-2-6]'
           required: false
           schema:
             type: 'string'
+        -
+          name: '會次'
+          in: 'query'
+          description: '最早刊登的會次 [例: 6]'
+          required: false
+          schema:
+            type: 'integer'
         -
           name: 'page'
           in: 'query'
@@ -917,7 +1004,7 @@ paths:
           required: true
           schema:
             type: 'string'
-          example: '11-1-1-1'
+          example: '11-1-1'
       responses:
         200:
           description: '質詢資料'
@@ -1055,6 +1142,190 @@ paths:
                 $ref: '#/components/schemas/Ivod'
         404:
           description: '找不到IVOD資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /ivods/{id}/speeches:
+    get:
+      tags:
+        - Ivod
+      summary: '取得Full 影片對應到的公報發言（帶影片秒數）列表'
+      operationId: 'getIvodSpeeches'
+      parameters:
+        -
+          name: 'id'
+          description: 'IVOD_ID'
+          in: 'path'
+          required: true
+          schema:
+            type: 'string'
+          example: '156045'
+        -
+          name: '屆'
+          in: 'query'
+          description: '屆 [例: 11]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會期'
+          in: 'query'
+          description: '會期 [例: 5]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議代碼'
+          in: 'query'
+          description: '會議代碼 [例: 委員會-11-5-20-18]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議種類'
+          in: 'query'
+          description: '會議種類 [例: 委員會]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '委員會代號'
+          in: 'query'
+          description: '委員會代號 [例: 20]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '公報編號'
+          in: 'query'
+          description: '公報編號 [例: 1154904]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '公報議程編號'
+          in: 'query'
+          description: '公報議程編號（對應 meet 的公報發言紀錄.agenda_id）[例: 1154904_00003]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '文件編號'
+          in: 'query'
+          description: '公報子文件編號（LCIDC01_{文件編號}.doc）[例: 1154904_00004]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '日期'
+          in: 'query'
+          description: '會議日期 [例: 2026-06-10]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '順序'
+          in: 'query'
+          description: '在公報文件內的順序（從 0 起）；配合 /meet_sections 的 發言起～發言迄 用區間篩：順序:12,30'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '區塊種類'
+          in: 'query'
+          description: '區塊種類：發言／主席程序（主席宣布開會、請某人發言等 60 字以內的程序話）／附件（書面質詢、對照表等）／議事錄（上次會議議事錄全文）／宣讀表決／標題（文件開頭的時間地點主席）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 發言
+              - 主席程序
+              - 附件
+              - 議事錄
+              - 宣讀表決
+              - 標題
+        -
+          name: '發言者'
+          in: 'query'
+          description: '發言者（正規化後的姓名，主席已換成主席本人姓名）[例: 林德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '發言者身分'
+          in: 'query'
+          description: '發言者身分'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 委員
+              - 主席
+              - 官員
+              - 其他
+        -
+          name: '發言者原文'
+          in: 'query'
+          description: '公報上的發言者寫法 [例: 林委員德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '質詢輪次委員'
+          in: 'query'
+          description: '這個 block 所在的質詢輪次是哪位委員的（委員質詢與官員答詢同一輪）[例: 林德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '時間來源'
+          in: 'query'
+          description: '發言時間的來源：gazette-clock（公報時鐘戳記）／clip（IVOD Clip 起點）／interpolated（沿用前一個錨點）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - gazette-clock
+              - clip
+              - interpolated
+        -
+          name: 'IVOD_ID'
+          in: 'query'
+          description: '對應的 Full 影片 IVOD_ID [例: 17504]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: 'page'
+          in: 'query'
+          description: '頁數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 1
+        -
+          name: 'limit'
+          in: 'query'
+          description: '每頁筆數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 20
+        -
+          name: 'output_fields'
+          in: 'query'
+          description: '輸出欄位'
+          required: false
+          schema:
+            type: 'array'
+          example:
+            - IVOD_ID
+      responses:
+        200:
+          description: 'Full 影片對應到的公報發言（帶影片秒數）資料'
+        404:
+          description: '找不到Full 影片對應到的公報發言（帶影片秒數）資料'
           content:
             application/json:
               schema:
@@ -2277,6 +2548,13 @@ paths:
           schema:
             type: 'string'
         -
+          name: '會議屬性'
+          in: 'query'
+          description: '會議屬性，一場會議可有多個 [例: 預算審查]（院會、施政報告、總質詢、同意權行使、三讀、覆議案、不信任案、臨時會、人事審查、預算審查、法案審查、業務報告質詢、公聽會、黨團協商、考察、選舉召集委員、程序委員會、其他）'
+          required: false
+          schema:
+            type: 'string'
+        -
           name: '會議資料.出席委員'
           in: 'query'
           description: '會議資料.出席委員 [例: 陳秀寳]'
@@ -2311,6 +2589,39 @@ paths:
           required: false
           schema:
             type: 'string'
+        -
+          name: '機關'
+          in: 'query'
+          description: '會議事由提到的中央機關（依機關名稱清單比對，不分邀請列席或預算審查）[例: 內政部]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '資料狀態.切分器'
+          in: 'query'
+          description: '會議紀錄切分器（有段落目錄的會議才有）[例: 委員會預算審查]'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 院會
+              - 委員會預算審查
+              - 公聽會
+              - 黨團協商
+        -
+          name: '資料狀態.有AI逐字稿'
+          in: 'query'
+          description: '有沒有 Full 影片的 AI 逐字稿 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
+        -
+          name: '資料狀態.有公報發言'
+          in: 'query'
+          description: '公報發言索引（/speeches）有沒有這場 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
         -
           name: '議事網資料.關係文書.議案.法律編號'
           in: 'query'
@@ -2400,10 +2711,17 @@ paths:
         -
           name: '會議代碼'
           in: 'query'
-          description: '會議代碼 [例: 院會-11-2-6]'
+          description: '會議代碼，列入該次院會關係文書的質詢（同一則可能刊登於多次會議） [例: 院會-11-2-6]'
           required: false
           schema:
             type: 'string'
+        -
+          name: '會次'
+          in: 'query'
+          description: '最早刊登的會次 [例: 6]'
+          required: false
+          schema:
+            type: 'integer'
         -
           name: 'page'
           in: 'query'
@@ -2475,6 +2793,13 @@ paths:
           schema:
             type: 'string'
         -
+          name: '會議屬性'
+          in: 'query'
+          description: '會議屬性，一場會議可有多個 [例: 預算審查]（院會、施政報告、總質詢、同意權行使、三讀、覆議案、不信任案、臨時會、人事審查、預算審查、法案審查、業務報告質詢、公聽會、黨團協商、考察、選舉召集委員、程序委員會、其他）'
+          required: false
+          schema:
+            type: 'string'
+        -
           name: '會議資料.出席委員'
           in: 'query'
           description: '會議資料.出席委員 [例: 陳秀寳]'
@@ -2509,6 +2834,39 @@ paths:
           required: false
           schema:
             type: 'string'
+        -
+          name: '機關'
+          in: 'query'
+          description: '會議事由提到的中央機關（依機關名稱清單比對，不分邀請列席或預算審查）[例: 內政部]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '資料狀態.切分器'
+          in: 'query'
+          description: '會議紀錄切分器（有段落目錄的會議才有）[例: 委員會預算審查]'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 院會
+              - 委員會預算審查
+              - 公聽會
+              - 黨團協商
+        -
+          name: '資料狀態.有AI逐字稿'
+          in: 'query'
+          description: '有沒有 Full 影片的 AI 逐字稿 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
+        -
+          name: '資料狀態.有公報發言'
+          in: 'query'
+          description: '公報發言索引（/speeches）有沒有這場 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
         -
           name: '議事網資料.關係文書.議案.法律編號'
           in: 'query'
@@ -2882,10 +3240,17 @@ paths:
         -
           name: '會議代碼'
           in: 'query'
-          description: '會議代碼 [例: 院會-11-2-6]'
+          description: '會議代碼，列入該次院會關係文書的質詢（同一則可能刊登於多次會議） [例: 院會-11-2-6]'
           required: false
           schema:
             type: 'string'
+        -
+          name: '會次'
+          in: 'query'
+          description: '最早刊登的會次 [例: 6]'
+          required: false
+          schema:
+            type: 'integer'
         -
           name: 'page'
           in: 'query'
@@ -2916,6 +3281,1184 @@ paths:
           description: '會議內的質詢資料'
         404:
           description: '找不到會議內的質詢資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /meets/{id}/speeches:
+    get:
+      tags:
+        - Meet
+      summary: '取得會議的公報發言（逐字稿以一次發言為單位）列表'
+      operationId: 'getMeetSpeeches'
+      parameters:
+        -
+          name: 'id'
+          description: '會議代碼'
+          in: 'path'
+          required: true
+          schema:
+            type: 'string'
+          example: '院會-11-2-3'
+        -
+          name: '屆'
+          in: 'query'
+          description: '屆 [例: 11]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會期'
+          in: 'query'
+          description: '會期 [例: 5]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議代碼'
+          in: 'query'
+          description: '會議代碼 [例: 委員會-11-5-20-18]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議種類'
+          in: 'query'
+          description: '會議種類 [例: 委員會]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '委員會代號'
+          in: 'query'
+          description: '委員會代號 [例: 20]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '公報編號'
+          in: 'query'
+          description: '公報編號 [例: 1154904]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '公報議程編號'
+          in: 'query'
+          description: '公報議程編號（對應 meet 的公報發言紀錄.agenda_id）[例: 1154904_00003]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '文件編號'
+          in: 'query'
+          description: '公報子文件編號（LCIDC01_{文件編號}.doc）[例: 1154904_00004]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '日期'
+          in: 'query'
+          description: '會議日期 [例: 2026-06-10]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '順序'
+          in: 'query'
+          description: '在公報文件內的順序（從 0 起）；配合 /meet_sections 的 發言起～發言迄 用區間篩：順序:12,30'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '區塊種類'
+          in: 'query'
+          description: '區塊種類：發言／主席程序（主席宣布開會、請某人發言等 60 字以內的程序話）／附件（書面質詢、對照表等）／議事錄（上次會議議事錄全文）／宣讀表決／標題（文件開頭的時間地點主席）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 發言
+              - 主席程序
+              - 附件
+              - 議事錄
+              - 宣讀表決
+              - 標題
+        -
+          name: '發言者'
+          in: 'query'
+          description: '發言者（正規化後的姓名，主席已換成主席本人姓名）[例: 林德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '發言者身分'
+          in: 'query'
+          description: '發言者身分'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 委員
+              - 主席
+              - 官員
+              - 其他
+        -
+          name: '發言者原文'
+          in: 'query'
+          description: '公報上的發言者寫法 [例: 林委員德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '質詢輪次委員'
+          in: 'query'
+          description: '這個 block 所在的質詢輪次是哪位委員的（委員質詢與官員答詢同一輪）[例: 林德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '時間來源'
+          in: 'query'
+          description: '發言時間的來源：gazette-clock（公報時鐘戳記）／clip（IVOD Clip 起點）／interpolated（沿用前一個錨點）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - gazette-clock
+              - clip
+              - interpolated
+        -
+          name: 'IVOD_ID'
+          in: 'query'
+          description: '對應的 Full 影片 IVOD_ID [例: 17504]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: 'page'
+          in: 'query'
+          description: '頁數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 1
+        -
+          name: 'limit'
+          in: 'query'
+          description: '每頁筆數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 20
+        -
+          name: 'output_fields'
+          in: 'query'
+          description: '輸出欄位'
+          required: false
+          schema:
+            type: 'array'
+          example:
+            - 會議代碼
+      responses:
+        200:
+          description: '會議的公報發言（逐字稿以一次發言為單位）資料'
+        404:
+          description: '找不到會議的公報發言（逐字稿以一次發言為單位）資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /meets/{id}/meet_sections:
+    get:
+      tags:
+        - Meet
+      summary: '取得會議的段落目錄（單元 → 段，每段對到一段公報發言的順序區間）列表'
+      operationId: 'getMeetMeetSections'
+      parameters:
+        -
+          name: 'id'
+          description: '會議代碼'
+          in: 'path'
+          required: true
+          schema:
+            type: 'string'
+          example: '院會-11-2-3'
+        -
+          name: '屆'
+          in: 'query'
+          description: '屆 [例: 11]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議代碼'
+          in: 'query'
+          description: '會議代碼 [例: 委員會-11-5-20-18]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議種類'
+          in: 'query'
+          description: '會議種類 [例: 委員會]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '切分器'
+          in: 'query'
+          description: '用哪一類切分規則：院會／委員會預算審查／公聽會／黨團協商'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 院會
+              - 委員會預算審查
+              - 公聽會
+              - 黨團協商
+        -
+          name: '日期'
+          in: 'query'
+          description: '這段所在公報文件的會議日期 [例: 2026-06-10]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '文件編號'
+          in: 'query'
+          description: '公報子文件編號，與 /speeches 的文件編號相同 [例: 1154904_00004]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '單元序'
+          in: 'query'
+          description: '單元在這場會議的順序（從 1 起）'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '單元種類'
+          in: 'query'
+          description: '切分器給的單元種類 [例: 討論事項、qa、專家發言]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '段種類'
+          in: 'query'
+          description: '段的種類：person（人段）／case（案段）／stage（階段段）／group（分組標題）／procedure（過場、程序段）／attachment（書面資料）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - person
+              - case
+              - stage
+              - group
+              - procedure
+              - attachment
+        -
+          name: '標籤'
+          in: 'query'
+          description: '段上的標籤 [例: 表決、三讀、逐條討論、協商結論]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '發言者'
+          in: 'query'
+          description: '這段裡出現的發言者（公報寫法）[例: 林委員德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: 'page'
+          in: 'query'
+          description: '頁數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 1
+        -
+          name: 'limit'
+          in: 'query'
+          description: '每頁筆數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 20
+        -
+          name: 'output_fields'
+          in: 'query'
+          description: '輸出欄位'
+          required: false
+          schema:
+            type: 'array'
+          example:
+            - 會議代碼
+      responses:
+        200:
+          description: '會議的段落目錄（單元 → 段，每段對到一段公報發言的順序區間）資料'
+        404:
+          description: '找不到會議的段落目錄（單元 → 段，每段對到一段公報發言的順序區間）資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /meet_sections:
+    get:
+      tags:
+        - MeetSection
+      summary: '取得會議段落列表'
+      operationId: 'listMeetSections'
+      parameters:
+        -
+          name: '屆'
+          in: 'query'
+          description: '屆 [例: 11]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議代碼'
+          in: 'query'
+          description: '會議代碼 [例: 委員會-11-5-20-18]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議種類'
+          in: 'query'
+          description: '會議種類 [例: 委員會]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '切分器'
+          in: 'query'
+          description: '用哪一類切分規則：院會／委員會預算審查／公聽會／黨團協商'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 院會
+              - 委員會預算審查
+              - 公聽會
+              - 黨團協商
+        -
+          name: '日期'
+          in: 'query'
+          description: '這段所在公報文件的會議日期 [例: 2026-06-10]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '文件編號'
+          in: 'query'
+          description: '公報子文件編號，與 /speeches 的文件編號相同 [例: 1154904_00004]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '單元序'
+          in: 'query'
+          description: '單元在這場會議的順序（從 1 起）'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '單元種類'
+          in: 'query'
+          description: '切分器給的單元種類 [例: 討論事項、qa、專家發言]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '段種類'
+          in: 'query'
+          description: '段的種類：person（人段）／case（案段）／stage（階段段）／group（分組標題）／procedure（過場、程序段）／attachment（書面資料）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - person
+              - case
+              - stage
+              - group
+              - procedure
+              - attachment
+        -
+          name: '標籤'
+          in: 'query'
+          description: '段上的標籤 [例: 表決、三讀、逐條討論、協商結論]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '發言者'
+          in: 'query'
+          description: '這段裡出現的發言者（公報寫法）[例: 林委員德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: 'page'
+          in: 'query'
+          description: '頁數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 1
+        -
+          name: 'limit'
+          in: 'query'
+          description: '每頁筆數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 20
+        -
+          name: 'output_fields'
+          in: 'query'
+          description: '輸出欄位'
+          required: false
+          schema:
+            type: 'array'
+          example:
+            - 段落編號
+      responses:
+        200:
+          description: '會議段落資料'
+        404:
+          description: '找不到會議段落資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /meet_sections/{id}:
+    get:
+      tags:
+        - MeetSection
+      summary: '取得特定會議段落資訊'
+      operationId: 'getMeetSection'
+      parameters:
+        -
+          name: 'id'
+          description: '段落編號'
+          in: 'path'
+          required: true
+          schema:
+            type: 'string'
+          example: '委員會-11-5-20-18|3|4'
+      responses:
+        200:
+          description: '會議段落資料'
+        404:
+          description: '找不到會議段落資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /meet_sections/{id}/meets:
+    get:
+      tags:
+        - MeetSection
+      summary: '取得這段所屬的會議列表'
+      operationId: 'getMeetSectionMeets'
+      parameters:
+        -
+          name: 'id'
+          description: '段落編號'
+          in: 'path'
+          required: true
+          schema:
+            type: 'string'
+          example: '委員會-11-5-20-18|3|4'
+        -
+          name: '屆'
+          in: 'query'
+          description: '屆 [例: 11]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議代碼'
+          in: 'query'
+          description: '會議代碼 [例: 院會-11-2-6]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會期'
+          in: 'query'
+          description: '會期 [例: 2]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議種類'
+          in: 'query'
+          description: '會議種類 [例: 院會] (TODO: enum)'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議屬性'
+          in: 'query'
+          description: '會議屬性，一場會議可有多個 [例: 預算審查]（院會、施政報告、總質詢、同意權行使、三讀、覆議案、不信任案、臨時會、人事審查、預算審查、法案審查、業務報告質詢、公聽會、黨團協商、考察、選舉召集委員、程序委員會、其他）'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議資料.出席委員'
+          in: 'query'
+          description: '會議資料.出席委員 [例: 陳秀寳]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '日期'
+          in: 'query'
+          description: '日期 [例: 2024-10-25]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '委員會代號'
+          in: 'query'
+          description: '委員會代號 [例: 23]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議資料.會議編號'
+          in: 'query'
+          description: '會議資料.會議編號 [例: 2024102368]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '議事網資料.關係文書.議案.議案編號'
+          in: 'query'
+          description: '議事網資料.關係文書.議案.議案編號 [例: 202110071090000]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '機關'
+          in: 'query'
+          description: '會議事由提到的中央機關（依機關名稱清單比對，不分邀請列席或預算審查）[例: 內政部]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '資料狀態.切分器'
+          in: 'query'
+          description: '會議紀錄切分器（有段落目錄的會議才有）[例: 委員會預算審查]'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 院會
+              - 委員會預算審查
+              - 公聽會
+              - 黨團協商
+        -
+          name: '資料狀態.有AI逐字稿'
+          in: 'query'
+          description: '有沒有 Full 影片的 AI 逐字稿 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
+        -
+          name: '資料狀態.有公報發言'
+          in: 'query'
+          description: '公報發言索引（/speeches）有沒有這場 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
+        -
+          name: '議事網資料.關係文書.議案.法律編號'
+          in: 'query'
+          description: '議事網資料.laws [例: 01177]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: 'page'
+          in: 'query'
+          description: '頁數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 1
+        -
+          name: 'limit'
+          in: 'query'
+          description: '每頁筆數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 20
+        -
+          name: 'output_fields'
+          in: 'query'
+          description: '輸出欄位'
+          required: false
+          schema:
+            type: 'array'
+          example:
+            - 段落編號
+      responses:
+        200:
+          description: '這段所屬的會議資料'
+        404:
+          description: '找不到這段所屬的會議資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /meet_sections/{id}/speeches:
+    get:
+      tags:
+        - MeetSection
+      summary: '取得這段所在公報文件的全部發言（再用 順序:發言起,發言迄 篩出這一段）列表'
+      operationId: 'getMeetSectionSpeeches'
+      parameters:
+        -
+          name: 'id'
+          description: '段落編號'
+          in: 'path'
+          required: true
+          schema:
+            type: 'string'
+          example: '委員會-11-5-20-18|3|4'
+        -
+          name: '屆'
+          in: 'query'
+          description: '屆 [例: 11]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會期'
+          in: 'query'
+          description: '會期 [例: 5]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議代碼'
+          in: 'query'
+          description: '會議代碼 [例: 委員會-11-5-20-18]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議種類'
+          in: 'query'
+          description: '會議種類 [例: 委員會]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '委員會代號'
+          in: 'query'
+          description: '委員會代號 [例: 20]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '公報編號'
+          in: 'query'
+          description: '公報編號 [例: 1154904]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '公報議程編號'
+          in: 'query'
+          description: '公報議程編號（對應 meet 的公報發言紀錄.agenda_id）[例: 1154904_00003]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '文件編號'
+          in: 'query'
+          description: '公報子文件編號（LCIDC01_{文件編號}.doc）[例: 1154904_00004]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '日期'
+          in: 'query'
+          description: '會議日期 [例: 2026-06-10]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '順序'
+          in: 'query'
+          description: '在公報文件內的順序（從 0 起）；配合 /meet_sections 的 發言起～發言迄 用區間篩：順序:12,30'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '區塊種類'
+          in: 'query'
+          description: '區塊種類：發言／主席程序（主席宣布開會、請某人發言等 60 字以內的程序話）／附件（書面質詢、對照表等）／議事錄（上次會議議事錄全文）／宣讀表決／標題（文件開頭的時間地點主席）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 發言
+              - 主席程序
+              - 附件
+              - 議事錄
+              - 宣讀表決
+              - 標題
+        -
+          name: '發言者'
+          in: 'query'
+          description: '發言者（正規化後的姓名，主席已換成主席本人姓名）[例: 林德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '發言者身分'
+          in: 'query'
+          description: '發言者身分'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 委員
+              - 主席
+              - 官員
+              - 其他
+        -
+          name: '發言者原文'
+          in: 'query'
+          description: '公報上的發言者寫法 [例: 林委員德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '質詢輪次委員'
+          in: 'query'
+          description: '這個 block 所在的質詢輪次是哪位委員的（委員質詢與官員答詢同一輪）[例: 林德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '時間來源'
+          in: 'query'
+          description: '發言時間的來源：gazette-clock（公報時鐘戳記）／clip（IVOD Clip 起點）／interpolated（沿用前一個錨點）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - gazette-clock
+              - clip
+              - interpolated
+        -
+          name: 'IVOD_ID'
+          in: 'query'
+          description: '對應的 Full 影片 IVOD_ID [例: 17504]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: 'page'
+          in: 'query'
+          description: '頁數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 1
+        -
+          name: 'limit'
+          in: 'query'
+          description: '每頁筆數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 20
+        -
+          name: 'output_fields'
+          in: 'query'
+          description: '輸出欄位'
+          required: false
+          schema:
+            type: 'array'
+          example:
+            - 段落編號
+      responses:
+        200:
+          description: '這段所在公報文件的全部發言（再用 順序:發言起,發言迄 篩出這一段）資料'
+        404:
+          description: '找不到這段所在公報文件的全部發言（再用 順序:發言起,發言迄 篩出這一段）資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /speeches:
+    get:
+      tags:
+        - Speech
+      summary: '取得公報發言列表'
+      operationId: 'listSpeechs'
+      parameters:
+        -
+          name: '屆'
+          in: 'query'
+          description: '屆 [例: 11]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會期'
+          in: 'query'
+          description: '會期 [例: 5]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議代碼'
+          in: 'query'
+          description: '會議代碼 [例: 委員會-11-5-20-18]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議種類'
+          in: 'query'
+          description: '會議種類 [例: 委員會]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '委員會代號'
+          in: 'query'
+          description: '委員會代號 [例: 20]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '公報編號'
+          in: 'query'
+          description: '公報編號 [例: 1154904]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '公報議程編號'
+          in: 'query'
+          description: '公報議程編號（對應 meet 的公報發言紀錄.agenda_id）[例: 1154904_00003]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '文件編號'
+          in: 'query'
+          description: '公報子文件編號（LCIDC01_{文件編號}.doc）[例: 1154904_00004]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '日期'
+          in: 'query'
+          description: '會議日期 [例: 2026-06-10]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '順序'
+          in: 'query'
+          description: '在公報文件內的順序（從 0 起）；配合 /meet_sections 的 發言起～發言迄 用區間篩：順序:12,30'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '區塊種類'
+          in: 'query'
+          description: '區塊種類：發言／主席程序（主席宣布開會、請某人發言等 60 字以內的程序話）／附件（書面質詢、對照表等）／議事錄（上次會議議事錄全文）／宣讀表決／標題（文件開頭的時間地點主席）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 發言
+              - 主席程序
+              - 附件
+              - 議事錄
+              - 宣讀表決
+              - 標題
+        -
+          name: '發言者'
+          in: 'query'
+          description: '發言者（正規化後的姓名，主席已換成主席本人姓名）[例: 林德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '發言者身分'
+          in: 'query'
+          description: '發言者身分'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 委員
+              - 主席
+              - 官員
+              - 其他
+        -
+          name: '發言者原文'
+          in: 'query'
+          description: '公報上的發言者寫法 [例: 林委員德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '質詢輪次委員'
+          in: 'query'
+          description: '這個 block 所在的質詢輪次是哪位委員的（委員質詢與官員答詢同一輪）[例: 林德福]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '時間來源'
+          in: 'query'
+          description: '發言時間的來源：gazette-clock（公報時鐘戳記）／clip（IVOD Clip 起點）／interpolated（沿用前一個錨點）'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - gazette-clock
+              - clip
+              - interpolated
+        -
+          name: 'IVOD_ID'
+          in: 'query'
+          description: '對應的 Full 影片 IVOD_ID [例: 17504]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: 'page'
+          in: 'query'
+          description: '頁數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 1
+        -
+          name: 'limit'
+          in: 'query'
+          description: '每頁筆數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 20
+        -
+          name: 'output_fields'
+          in: 'query'
+          description: '輸出欄位'
+          required: false
+          schema:
+            type: 'array'
+          example:
+            - 發言編號
+      responses:
+        200:
+          description: '公報發言資料'
+        404:
+          description: '找不到公報發言資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /speeches/{id}:
+    get:
+      tags:
+        - Speech
+      summary: '取得特定公報發言資訊'
+      operationId: 'getSpeech'
+      parameters:
+        -
+          name: 'id'
+          description: '發言編號'
+          in: 'path'
+          required: true
+          schema:
+            type: 'string'
+          example: '1154904_00004-0017'
+      responses:
+        200:
+          description: '公報發言資料'
+        404:
+          description: '找不到公報發言資料'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /speeches/{id}/meets:
+    get:
+      tags:
+        - Speech
+      summary: '取得這段發言所屬的會議列表'
+      operationId: 'getSpeechMeets'
+      parameters:
+        -
+          name: 'id'
+          description: '發言編號'
+          in: 'path'
+          required: true
+          schema:
+            type: 'string'
+          example: '1154904_00004-0017'
+        -
+          name: '屆'
+          in: 'query'
+          description: '屆 [例: 11]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議代碼'
+          in: 'query'
+          description: '會議代碼 [例: 院會-11-2-6]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會期'
+          in: 'query'
+          description: '會期 [例: 2]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議種類'
+          in: 'query'
+          description: '會議種類 [例: 院會] (TODO: enum)'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議屬性'
+          in: 'query'
+          description: '會議屬性，一場會議可有多個 [例: 預算審查]（院會、施政報告、總質詢、同意權行使、三讀、覆議案、不信任案、臨時會、人事審查、預算審查、法案審查、業務報告質詢、公聽會、黨團協商、考察、選舉召集委員、程序委員會、其他）'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '會議資料.出席委員'
+          in: 'query'
+          description: '會議資料.出席委員 [例: 陳秀寳]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '日期'
+          in: 'query'
+          description: '日期 [例: 2024-10-25]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '委員會代號'
+          in: 'query'
+          description: '委員會代號 [例: 23]'
+          required: false
+          schema:
+            type: 'integer'
+        -
+          name: '會議資料.會議編號'
+          in: 'query'
+          description: '會議資料.會議編號 [例: 2024102368]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '議事網資料.關係文書.議案.議案編號'
+          in: 'query'
+          description: '議事網資料.關係文書.議案.議案編號 [例: 202110071090000]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '機關'
+          in: 'query'
+          description: '會議事由提到的中央機關（依機關名稱清單比對，不分邀請列席或預算審查）[例: 內政部]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '資料狀態.切分器'
+          in: 'query'
+          description: '會議紀錄切分器（有段落目錄的會議才有）[例: 委員會預算審查]'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 院會
+              - 委員會預算審查
+              - 公聽會
+              - 黨團協商
+        -
+          name: '資料狀態.有AI逐字稿'
+          in: 'query'
+          description: '有沒有 Full 影片的 AI 逐字稿 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
+        -
+          name: '資料狀態.有公報發言'
+          in: 'query'
+          description: '公報發言索引（/speeches）有沒有這場 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
+        -
+          name: '議事網資料.關係文書.議案.法律編號'
+          in: 'query'
+          description: '議事網資料.laws [例: 01177]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: 'page'
+          in: 'query'
+          description: '頁數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 1
+        -
+          name: 'limit'
+          in: 'query'
+          description: '每頁筆數'
+          required: false
+          schema:
+            type: 'integer'
+          example: 20
+        -
+          name: 'output_fields'
+          in: 'query'
+          description: '輸出欄位'
+          required: false
+          schema:
+            type: 'array'
+          example:
+            - 發言編號
+      responses:
+        200:
+          description: '這段發言所屬的會議資料'
+        404:
+          description: '找不到這段發言所屬的會議資料'
           content:
             application/json:
               schema:
@@ -3092,6 +4635,13 @@ paths:
           schema:
             type: 'string'
         -
+          name: '會議屬性'
+          in: 'query'
+          description: '會議屬性，一場會議可有多個 [例: 預算審查]（院會、施政報告、總質詢、同意權行使、三讀、覆議案、不信任案、臨時會、人事審查、預算審查、法案審查、業務報告質詢、公聽會、黨團協商、考察、選舉召集委員、程序委員會、其他）'
+          required: false
+          schema:
+            type: 'string'
+        -
           name: '會議資料.出席委員'
           in: 'query'
           description: '會議資料.出席委員 [例: 陳秀寳]'
@@ -3126,6 +4676,39 @@ paths:
           required: false
           schema:
             type: 'string'
+        -
+          name: '機關'
+          in: 'query'
+          description: '會議事由提到的中央機關（依機關名稱清單比對，不分邀請列席或預算審查）[例: 內政部]'
+          required: false
+          schema:
+            type: 'string'
+        -
+          name: '資料狀態.切分器'
+          in: 'query'
+          description: '會議紀錄切分器（有段落目錄的會議才有）[例: 委員會預算審查]'
+          required: false
+          schema:
+            type: 'string'
+            enum:
+              - 院會
+              - 委員會預算審查
+              - 公聽會
+              - 黨團協商
+        -
+          name: '資料狀態.有AI逐字稿'
+          in: 'query'
+          description: '有沒有 Full 影片的 AI 逐字稿 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
+        -
+          name: '資料狀態.有公報發言'
+          in: 'query'
+          description: '公報發言索引（/speeches）有沒有這場 [例: true]'
+          required: false
+          schema:
+            type: 'boolean'
         -
           name: '議事網資料.關係文書.議案.法律編號'
           in: 'query'

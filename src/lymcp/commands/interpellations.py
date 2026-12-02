@@ -1,6 +1,8 @@
 import typer
 
 from lymcp import api
+from lymcp.commands.support import InterpellationMeetingCode
+from lymcp.commands.support import InterpellationMeetingNumber
 from lymcp.commands.support import _fields
 from lymcp.commands.support import _run
 
@@ -12,10 +14,11 @@ def list_interpellations(
     interpellation_member: str | None = None,
     term: int | None = None,
     session: int | None = None,
-    meeting_code: str | None = None,
+    meeting_code: InterpellationMeetingCode = None,
     page: int = 1,
     limit: int = 20,
     fields: str | None = typer.Option(None, "--fields", help="Comma-separated upstream output fields."),
+    meeting_number: InterpellationMeetingNumber = None,
 ) -> None:
     """List interpellations."""
     _run(
@@ -27,6 +30,7 @@ def list_interpellations(
             page=page,
             limit=limit,
             output_fields=_fields(fields),
+            meeting_number=meeting_number,
         ),
         "Failed to list interpellations",
     )
@@ -34,5 +38,5 @@ def list_interpellations(
 
 @app.command("get")
 def get_interpellation(interpellation_id: str) -> None:
-    """Get interpellation details."""
+    """Get interpellation details, for example 11-1-1."""
     _run(api.GetInterpellationRequest(interpellation_id=interpellation_id), "Failed to get interpellation")

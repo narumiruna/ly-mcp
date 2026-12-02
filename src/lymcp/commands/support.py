@@ -1,11 +1,30 @@
 import asyncio
 import json
 from pathlib import Path
+from typing import Annotated
 from typing import Any
 
 import typer
 
 from lymcp import api
+
+Fields = Annotated[str | None, typer.Option("--fields", help="Comma-separated upstream output fields.")]
+MeetingAttribute = Annotated[str | None, typer.Option(help="Meeting attribute, such as 預算審查.")]
+Agency = Annotated[str | None, typer.Option(help="Central agency named in the meeting purpose.")]
+DataSplitter = Annotated[api.MeetingSplitter | None, typer.Option(help="Gazette meeting section splitter.")]
+HasAiTranscript = Annotated[
+    bool | None,
+    typer.Option("--has-ai-transcript/--no-ai-transcript", help="Filter by Full IVOD AI transcript availability."),
+]
+HasGazetteSpeeches = Annotated[
+    bool | None,
+    typer.Option("--has-gazette-speeches/--no-gazette-speeches", help="Filter by indexed gazette speeches."),
+]
+InterpellationMeetingCode = Annotated[
+    str | None,
+    typer.Option(help="Plenary meeting code for any publication of the interpellation."),
+]
+InterpellationMeetingNumber = Annotated[int | None, typer.Option(help="Meeting number of the first publication.")]
 
 _compact_output = False
 _output_path: Path | None = None
